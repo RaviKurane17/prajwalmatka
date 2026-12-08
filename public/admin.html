@@ -3,467 +3,582 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Matka Admin Control Panel</title>
+  <title>PRAJWAL-MATKA — Sub-User &amp; Admin CRM</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div id="toast-box" class="toast-box" aria-live="polite"></div>
 
-  <!-- ADMIN LOGIN VIEW -->
+  <!-- CRM LOGIN VIEW -->
   <section id="login-view" class="login-wrapper">
     <div class="login-card">
       <div class="brand-header">
-        <div class="brand-badge">MATKA ADMIN CONTROL</div>
-        <h1>Admin Management System</h1>
-        <p class="muted">Real-Time User Control, Load Calculation &amp; Settlement</p>
+        <div class="brand-badge">PRAJWAL-MATKA CRM</div>
+        <h1>Sub-User &amp; Admin Login</h1>
+        <p class="muted">Real-Time Matka Entry, Agent Payments &amp; TiDB/MySQL Control</p>
       </div>
 
       <form id="login-form" class="form-stack" autocomplete="off">
         <div class="field">
-          <label for="login-username">Admin Username</label>
-          <input id="login-username" name="username" type="text" required placeholder="admin" />
+          <label for="login-username">Username (Admin or Sub-User)</label>
+          <input id="login-username" name="username" type="text" required placeholder="admin or sidhu" />
         </div>
         <div class="field">
           <label for="login-password">Password</label>
           <input id="login-password" name="password" type="password" required placeholder="Enter password" />
         </div>
-        <button type="submit" class="btn btn-blue btn-block">Sign In to Admin Control</button>
+        <button type="submit" class="btn btn-blue btn-block">Sign In to CRM</button>
       </form>
 
       <div class="demo-credentials">
+        <div class="demo-creds-row" style="margin-bottom:6px;">
+          <span><strong>Admin:</strong> <code>admin</code> / <code>Admin@123</code></span>
+          <button type="button" id="fill-demo-btn" class="btn btn-blue btn-sm">Fill Admin</button>
+        </div>
         <div class="demo-creds-row">
-          <span><strong>Demo Admin:</strong> <code>admin</code> / <code>Admin@123</code></span>
-          <button type="button" id="fill-demo-btn" class="btn btn-yellow btn-sm">Fill Demo</button>
+          <span><strong>Sub-User:</strong> <code>sidhu</code> / <code>Sidhu@123</code></span>
+          <button type="button" id="fill-subuser-btn" class="btn btn-yellow btn-sm">Fill SIDHU</button>
         </div>
         <p class="security-note">
-          Stateless HMAC-SHA256 signed HttpOnly cookie, scrypt hashing, CSRF &amp; rate limiting.
-          <a href="/" style="color:#1d4ed8; font-weight:700;">Open Player Portal →</a>
+          <a href="/player" style="color:#1d4ed8; font-weight:700;">Open Player Self-Service Portal →</a>
         </p>
       </div>
     </div>
   </section>
 
-  <!-- ADMIN APP SHELL -->
+  <!-- CRM APP SHELL -->
   <div id="app-shell" class="app-shell hidden">
-    <header class="topbar">
+    <header class="crm-topbar">
       <div class="topbar-left">
-        <span class="brand-pill">MATKA ADMIN</span>
-        <span class="topbar-subtitle"><span class="live-dot"></span>Real-Time Control (Auto-Sync 3s)</span>
+        <span class="crm-brand-box" id="crm-brand-title">PRAJWAL-MATKA</span>
+        <span class="topbar-subtitle"><span class="live-dot"></span>Live Sync 3s</span>
       </div>
       <div class="topbar-right">
         <span id="db-mode-badge" class="user-pill">DB: Checking...</span>
-        <span id="admin-badge" class="user-pill">admin</span>
-        <a href="/" class="portal-link">Player Site ↗</a>
-        <button type="button" id="reset-demo-btn" class="btn btn-yellow btn-sm">Reset Demo</button>
-        <button type="button" id="logout-btn" class="btn btn-red btn-sm">Logout</button>
+        <span id="admin-badge" class="user-pill">SIDHU</span>
+        <button type="button" id="menu-open-btn" class="crm-menu-trigger" aria-label="Open Menu">☰</button>
       </div>
     </header>
 
-    <div class="layout-body">
-      <nav class="sidebar" aria-label="Main Navigation">
-        <button class="nav-btn active" data-tab="dashboard">Dashboard &amp; Notice</button>
-        <button class="nav-btn" data-tab="markets">Markets &amp; Results</button>
-        <button class="nav-btn" data-tab="bets">Live Bids &amp; Entry</button>
-        <button class="nav-btn" data-tab="exposure">Load &amp; Cutting Calc</button>
-        <button class="nav-btn" data-tab="users">User Control &amp; Requests</button>
-        <button class="nav-btn" data-tab="rates">Rates &amp; Panna Chart</button>
-        <button class="nav-btn" data-tab="security">Security &amp; Audit</button>
-      </nav>
+    <!-- SLIDE-OVER RIGHT MENU DRAWER (matching screenshot 2) -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+    <aside id="drawer-menu" class="drawer-menu hidden" aria-label="CRM Menu">
+      <div class="drawer-head">
+        <h2>MENU</h2>
+        <button type="button" id="menu-close-btn" class="drawer-close" aria-label="Close Menu">✕</button>
+      </div>
+      <div class="drawer-items">
+        <button class="drawer-btn active" data-tab="dashboard">🏠 DASHBOARD</button>
+        <button class="drawer-btn" data-tab="daily-result">📰 DAILY RESULT</button>
+        <button class="drawer-btn" data-tab="add-payment">🏛 ADD PAYMENT</button>
+        <button class="drawer-btn" data-tab="exposure">📊 LOAD &amp; CUTTING</button>
+        <button class="drawer-btn" data-tab="users">👥 AGENTS &amp; SUB-USERS</button>
+        <button class="drawer-btn" data-tab="rates">⚙ RATES, DB &amp; SECURITY</button>
+        <button class="drawer-btn logout-item" id="logout-btn">🚫 LOGOUT ( <span id="drawer-user-label">SIDHU</span> )</button>
+      </div>
+    </aside>
 
-      <main class="main-content">
-        <!-- TAB 1: DASHBOARD -->
-        <section id="tab-dashboard" class="tab-panel active">
-          <div class="section-head">
-            <h2>Live Admin Overview</h2>
-            <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+    <main class="crm-main">
+      <!-- 1. DASHBOARD / CRM ENTRY WORKSPACE (matching screenshots 3 & 4) -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="card">
+          <!-- Row 1: Agent ID, Agent Name, Market, Date, Open Msg, Close Msg, Msg No -->
+          <div class="crm-row-6">
+            <div class="field">
+              <label for="crm-agent-code">AGENT ID</label>
+              <input id="crm-agent-code" type="text" value="098" placeholder="098" list="agent-code-list" />
+              <datalist id="agent-code-list"></datalist>
+            </div>
+            <div class="field">
+              <label for="crm-agent-name">AGENT NAME</label>
+              <input id="crm-agent-name" type="text" readonly placeholder="Auto-filled by Agent ID" />
+            </div>
+            <div class="field">
+              <label for="crm-market">MARKET</label>
+              <select id="crm-market"></select>
+            </div>
+            <div class="field">
+              <label for="crm-date">DATE</label>
+              <input id="crm-date" type="date" />
+            </div>
+            <div class="field">
+              <label for="crm-open-msg">OPEN MSG</label>
+              <input id="crm-open-msg" type="text" readonly value="0" />
+            </div>
+            <div class="field">
+              <label for="crm-close-msg">CLOSE MSG</label>
+              <input id="crm-close-msg" type="text" readonly value="0" />
+            </div>
+            <div class="field">
+              <label for="crm-msg-no">MSG NO</label>
+              <select id="crm-msg-no">
+                <option value="ALL">All Msgs</option>
+                <option value="Null">Null (Unsaved)</option>
+              </select>
+            </div>
           </div>
 
-          <div class="kpi-grid" id="dashboard-kpis"></div>
+          <!-- Row 2: 13 Matka Radio Modes + SP/DP/TP -->
+          <div class="mode-radio-strip" id="mode-radio-strip">
+            <label class="mode-pill" data-mode="OPEN"><input type="radio" name="crm-mode" value="OPEN" /> OPEN</label>
+            <label class="mode-pill" data-mode="JODI"><input type="radio" name="crm-mode" value="JODI" /> JODI</label>
+            <label class="mode-pill" data-mode="CHOKADA"><input type="radio" name="crm-mode" value="CHOKADA" /> CHOKADA</label>
+            <label class="mode-pill" data-mode="CYCLE"><input type="radio" name="crm-mode" value="CYCLE" /> CYCLE</label>
+            <label class="mode-pill" data-mode="CUT"><input type="radio" name="crm-mode" value="CUT" /> CUT</label>
+            <label class="mode-pill" data-mode="RUNNING_PAN"><input type="radio" name="crm-mode" value="RUNNING_PAN" /> RUNNING PAN</label>
+            <label class="mode-pill" data-mode="SARAL_PAN"><input type="radio" name="crm-mode" value="SARAL_PAN" /> SARAL PAN</label>
+            <label class="mode-pill" data-mode="ULTA_PAN"><input type="radio" name="crm-mode" value="ULTA_PAN" /> ULTA PAN</label>
+            <label class="mode-pill" data-mode="BERIZ"><input type="radio" name="crm-mode" value="BERIZ" /> BERIZ</label>
+            <label class="mode-pill" data-mode="FARAK"><input type="radio" name="crm-mode" value="FARAK" /> FARAK</label>
+            <label class="mode-pill active" data-mode="OPEN_PAN"><input type="radio" name="crm-mode" value="OPEN_PAN" checked /> OPEN PAN</label>
+            <label class="mode-pill" data-mode="CLOSE_PAN"><input type="radio" name="crm-mode" value="CLOSE_PAN" /> CLOSE PAN</label>
+            <label class="mode-pill" data-mode="CLOSE"><input type="radio" name="crm-mode" value="CLOSE" /> CLOSE</label>
 
+            <div class="panna-sub-btns" id="panna-sub-btns">
+              <button type="button" class="sub-pill" data-pfilter="SP">SP</button>
+              <button type="button" class="sub-pill" data-pfilter="DP">DP</button>
+              <button type="button" class="sub-pill" data-pfilter="TP">TP</button>
+            </div>
+          </div>
+
+          <!-- Row 3: Number, Amount, Submit, Save Msg -->
+          <form id="crm-entry-form" class="crm-entry-row">
+            <div class="field" style="min-width:210px; flex:1.2;">
+              <label for="crm-number">ENTER NUMBER</label>
+              <input id="crm-number" type="text" placeholder="e.g. 249, 690 (or 1234 for Chokada)" autocomplete="off" />
+              <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:2px;">
+                <span class="muted">NUMBER</span>
+                <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;">DELETE</button>
+              </div>
+            </div>
+            <div class="field" style="min-width:150px; flex:0.8;">
+              <label for="crm-amount">ENTER AMOUNT</label>
+              <input id="crm-amount" type="number" min="1" step="1" placeholder="Amount" />
+            </div>
+            <button type="submit" class="btn btn-green" style="height:38px;">SUBMIT</button>
+            <button type="button" id="crm-save-msg-btn" class="btn btn-blue" style="height:38px;">SAVE MSG</button>
+          </form>
+
+          <div id="crm-expand-preview" class="helper-strip hidden" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- Live Totals & Grouped View Strip -->
+        <div class="crm-summary-bar">
+          <div class="crm-summary-stats">
+            <span>OPEN : <strong id="sum-open" class="text-blue">₹0</strong></span>
+            <span>CLOSE : <strong id="sum-close" class="text-yellow">₹0</strong></span>
+            <span>TOTAL : <strong id="sum-total">₹0</strong></span>
+            <span>RESULT : <code id="sum-result">* - ** - *</code></span>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:13px;">
+            <input type="checkbox" id="crm-grouped-toggle" />
+            <span>GROUPED VIEW</span>
+          </label>
+        </div>
+
+        <!-- Ticket Cards Grid -->
+        <div id="crm-cards-grid" class="crm-cards-grid"></div>
+      </section>
+
+      <!-- 2. DAILY RESULT & MARKET MANAGEMENT -->
+      <section id="tab-daily-result" class="tab-panel">
+        <div class="section-head">
+          <h2>DAILY RESULT &amp; SETTLEMENT</h2>
+          <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+        </div>
+
+        <div class="kpi-grid" id="dashboard-kpis"></div>
+
+        <div class="two-col">
           <div class="card">
             <div class="card-head">
-              <h3>Live Player Notice &amp; Global Betting Controls</h3>
-              <span class="badge badge-yellow">Applies Instantly to All Players</span>
+              <h3>Declare &amp; Settle Result</h3>
+              <span class="badge badge-yellow">Live Preview First</span>
             </div>
-            <form id="global-config-form" class="form-stack">
+            <form id="result-form" class="form-stack">
               <div class="field">
-                <label for="cfg-notice">Live Banner Notice (shown on Player Portal)</label>
-                <input id="cfg-notice" type="text" maxlength="260" placeholder="Welcome notice for players..." />
-              </div>
-              <div class="three-col-tight">
-                <div class="field">
-                  <label for="cfg-min-bet">Global Min Bet (₹)</label>
-                  <input id="cfg-min-bet" type="number" min="1" required />
-                </div>
-                <div class="field">
-                  <label for="cfg-max-bet">Global Max Bet (₹)</label>
-                  <input id="cfg-max-bet" type="number" min="10" required />
-                </div>
-                <div class="field">
-                  <label for="cfg-reg">Player Self-Registration</label>
-                  <select id="cfg-reg">
-                    <option value="true">Allowed (Open)</option>
-                    <option value="false">Disabled (Admin Only)</option>
-                  </select>
-                </div>
+                <label for="res-market">Select Market</label>
+                <select id="res-market" required></select>
               </div>
               <div class="two-col-tight">
                 <div class="field">
-                  <label for="cfg-maint">Site Betting Status</label>
-                  <select id="cfg-maint">
-                    <option value="false">LIVE (Accepting Bets)</option>
-                    <option value="true">MAINTENANCE PAUSE (Block All Bets)</option>
-                  </select>
-                </div>
-                <div class="field" style="justify-content:flex-end;">
-                  <button type="submit" class="btn btn-blue">Save Global Controls</button>
-                </div>
-              </div>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Live Market Board</h3>
-              <span class="badge badge-blue">Format: Open Panna - Jodi - Close Panna</span>
-            </div>
-            <div id="dashboard-markets" class="market-grid"></div>
-          </div>
-        </section>
-
-        <!-- TAB 2: MARKETS & RESULT DECLARATION -->
-        <section id="tab-markets" class="tab-panel">
-          <div class="section-head">
-            <h2>Markets, Betting Locks &amp; Result Declaration</h2>
-          </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Declare &amp; Settle Result</h3>
-                <span class="badge badge-yellow">Live Preview First</span>
-              </div>
-              <form id="result-form" class="form-stack">
-                <div class="field">
-                  <label for="res-market">Select Market</label>
-                  <select id="res-market" required></select>
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="res-session">Session</label>
-                    <select id="res-session">
-                      <option value="OPEN">OPEN</option>
-                      <option value="CLOSE">CLOSE</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="res-panna">3-Digit Canonical Panna</label>
-                    <input id="res-panna" type="text" maxlength="3" pattern="[0-9]{3}" placeholder="e.g. 128" required />
-                  </div>
-                </div>
-                <div id="res-panna-helper" class="helper-strip">Enter 3 digits to auto-calculate Ank &amp; Panna type.</div>
-                <div class="btn-row">
-                  <button type="button" id="preview-result-btn" class="btn btn-yellow">Preview Payout &amp; P/L</button>
-                  <button type="submit" class="btn btn-blue">Declare &amp; Settle</button>
-                </div>
-              </form>
-              <div id="result-preview-box" class="preview-box hidden"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Create New Market</h3>
-              </div>
-              <form id="create-market-form" class="form-stack">
-                <div class="field">
-                  <label for="mkt-name">Market Name</label>
-                  <input id="mkt-name" type="text" placeholder="e.g. Rajdhani Night" required />
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="mkt-open">Open Time (24h)</label>
-                    <input id="mkt-open" type="time" value="21:30" required />
-                  </div>
-                  <div class="field">
-                    <label for="mkt-close">Close Time (24h)</label>
-                    <input id="mkt-close" type="time" value="23:45" required />
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-blue">Add Market</button>
-              </form>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>All Markets &amp; Controls</h3>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Market</th>
-                    <th>Timing</th>
-                    <th>Result</th>
-                    <th>Status</th>
-                    <th>Betting</th>
-                    <th>Collection</th>
-                    <th>Payout</th>
-                    <th>Net P/L</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="markets-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 3: LIVE BIDS & MANUAL ENTRY -->
-        <section id="tab-bets" class="tab-panel">
-          <div class="section-head">
-            <h2>Live User Bids &amp; Admin Patti Entry</h2>
-          </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Admin Bet Entry</h3>
-              </div>
-              <form id="single-bet-form" class="form-stack">
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="bet-market">Market</label>
-                    <select id="bet-market" required></select>
-                  </div>
-                  <div class="field">
-                    <label for="bet-user">Player / Agent</label>
-                    <select id="bet-user" required></select>
-                  </div>
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="bet-type">Game Type</label>
-                    <select id="bet-type">
-                      <option value="SINGLE">Single Ank (0-9)</option>
-                      <option value="JODI">Jodi (00-99)</option>
-                      <option value="SP">Single Panna (SP)</option>
-                      <option value="DP">Double Panna (DP)</option>
-                      <option value="TP">Triple Panna (TP)</option>
-                      <option value="HALF_SANGAM">Half Sangam (128-4)</option>
-                      <option value="FULL_SANGAM">Full Sangam (128-257)</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="bet-session">Session</label>
-                    <select id="bet-session">
-                      <option value="OPEN">OPEN</option>
-                      <option value="CLOSE">CLOSE</option>
-                      <option value="FULL">FULL (Jodi/Sangam)</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="bet-number">Number / Panna</label>
-                    <input id="bet-number" type="text" placeholder="e.g. 4 or 128" required />
-                  </div>
-                  <div class="field">
-                    <label for="bet-amount">Amount (₹)</label>
-                    <input id="bet-amount" type="number" min="1" step="1" placeholder="100" required />
-                  </div>
-                </div>
-                <div id="bet-calc-hint" class="helper-strip">Potential payout will calculate automatically.</div>
-                <button type="submit" class="btn btn-blue">Place Bet</button>
-              </form>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Quick Bulk / Khaiwal Shorthand Entry</h3>
-                <span class="badge badge-blue">Auto-Detects Ank, Jodi &amp; Panna</span>
-              </div>
-              <form id="bulk-bet-form" class="form-stack">
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="bulk-market">Market</label>
-                    <select id="bulk-market" required></select>
-                  </div>
-                  <div class="field">
-                    <label for="bulk-user">Player / Agent</label>
-                    <select id="bulk-user" required></select>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="bulk-session">Default Session</label>
-                  <select id="bulk-session">
+                  <label for="res-session">Session</label>
+                  <select id="res-session">
                     <option value="OPEN">OPEN</option>
                     <option value="CLOSE">CLOSE</option>
                   </select>
                 </div>
                 <div class="field">
-                  <label for="bulk-text">Entries (e.g. <code>1-500, 14-200, 128-100</code>)</label>
-                  <textarea id="bulk-text" rows="3" placeholder="1-500, 4-300, 14-200, 128-100"></textarea>
+                  <label for="res-panna">3-Digit Canonical Panna</label>
+                  <input id="res-panna" type="text" maxlength="3" pattern="[0-9]{3}" placeholder="e.g. 128" required />
                 </div>
-                <div class="btn-row">
-                  <button type="button" id="bulk-preview-btn" class="btn btn-yellow">Validate &amp; Preview</button>
-                  <button type="submit" class="btn btn-blue">Submit Bulk Bets</button>
-                </div>
-                <div id="bulk-preview-box" class="helper-strip hidden"></div>
-              </form>
-            </div>
+              </div>
+              <div id="res-panna-helper" class="helper-strip">Enter 3 digits to auto-calculate Ank &amp; Panna type.</div>
+              <div class="btn-row">
+                <button type="button" id="preview-result-btn" class="btn btn-yellow">Preview Payout &amp; P/L</button>
+                <button type="submit" class="btn btn-blue">Declare &amp; Settle</button>
+              </div>
+            </form>
+            <div id="result-preview-box" class="preview-box hidden"></div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Live Bet Sheet (Cancel/Refund Pending Bets)</h3>
-              <div class="filter-bar">
-                <select id="filter-bet-market"></select>
-                <select id="filter-bet-status">
-                  <option value="">All Status</option>
-                  <option value="PENDING">PENDING</option>
-                  <option value="WON">WON</option>
-                  <option value="LOST">LOST</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                </select>
-                <button type="button" id="filter-bets-btn" class="btn btn-blue btn-sm">Apply</button>
+              <h3>Create New Market</h3>
+            </div>
+            <form id="create-market-form" class="form-stack">
+              <div class="field">
+                <label for="mkt-name">Market Name</label>
+                <input id="mkt-name" type="text" placeholder="e.g. Rajdhani Night" required />
               </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="mkt-open">Open Time (24h)</label>
+                  <input id="mkt-open" type="time" value="21:30" required />
+                </div>
+                <div class="field">
+                  <label for="mkt-close">Close Time (24h)</label>
+                  <input id="mkt-close" type="time" value="23:45" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-blue">Add Market</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Daily Market Results Board</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Market</th>
+                  <th>Timing</th>
+                  <th>Result</th>
+                  <th>Status</th>
+                  <th>Betting</th>
+                  <th>Collection</th>
+                  <th>Payout</th>
+                  <th>Net P/L</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="markets-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. ADD PAYMENT (exact match to screenshot 1: /entry-payment) -->
+      <section id="tab-add-payment" class="tab-panel">
+        <div class="section-head">
+          <h2>ADD PAYMENT</h2>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>ADD PAYMENT</h3>
+          </div>
+          <form id="add-payment-form" class="form-stack">
+            <div class="crm-row-4">
+              <div class="field">
+                <label for="pay-agent-code">AGENT ID</label>
+                <input id="pay-agent-code" type="text" placeholder="CODE (e.g. 098)" list="agent-code-list" required />
+              </div>
+              <div class="field">
+                <label for="pay-agent-name">AGENT NAME</label>
+                <input id="pay-agent-name" type="text" readonly placeholder="Agent Name" />
+              </div>
+              <div class="field">
+                <label for="pay-date">DATE</label>
+                <input id="pay-date" type="date" required />
+              </div>
+              <div class="field">
+                <label for="pay-market">MARKET</label>
+                <select id="pay-market"></select>
+              </div>
+            </div>
+
+            <div class="crm-row-4">
+              <div class="field">
+                <label for="pay-medium">PAYMENT MEDIUM</label>
+                <select id="pay-medium" required>
+                  <option value="">Select Payment Medium</option>
+                  <option value="CASH">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="BANK">Bank Transfer / NEFT</option>
+                  <option value="GPAY">GPay / PhonePe</option>
+                  <option value="ADJUSTMENT">Ledger Adjustment</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pay-head">TRANSACTION HEAD</label>
+                <select id="pay-head" required>
+                  <option value="">Select Transaction Head</option>
+                  <option value="COLLECTION">Agent Collection</option>
+                  <option value="PAYOUT">Winning Payout</option>
+                  <option value="COMMISSION">Commission</option>
+                  <option value="OPENING">Opening Balance</option>
+                  <option value="SETTLEMENT">Daily Settlement</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pay-tx-type">TRANSACTION TYPE</label>
+                <select id="pay-tx-type" required>
+                  <option value="">Select Transaction Type</option>
+                  <option value="CREDIT">CREDIT (+ Deposit)</option>
+                  <option value="DEBIT">DEBIT (- Withdraw)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pay-amount">AMOUNT</label>
+                <input id="pay-amount" type="number" min="1" step="1" placeholder="Amount" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="pay-note">ADD NOTE</label>
+              <textarea id="pay-note" rows="3" placeholder="Optional payment note or UTR reference..."></textarea>
+            </div>
+
+            <div>
+              <button type="submit" class="btn btn-blue">Submit</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Recent Payments History</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Agent Code</th>
+                  <th>Agent Name</th>
+                  <th>Market</th>
+                  <th>Medium</th>
+                  <th>Head</th>
+                  <th>Type</th>
+                  <th>Amount</th>
+                  <th>By</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody id="payments-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. LOAD, EXPOSURE & CUTTING -->
+      <section id="tab-exposure" class="tab-panel">
+        <div class="section-head">
+          <h2>Live Load, Exposure &amp; Khaiwal Cutting Calculator</h2>
+        </div>
+
+        <div class="card">
+          <div class="filter-bar wrap">
+            <div class="field inline-field">
+              <label for="exp-market">Market</label>
+              <select id="exp-market"></select>
+            </div>
+            <div class="field inline-field">
+              <label for="exp-session">Session</label>
+              <select id="exp-session">
+                <option value="OPEN">OPEN</option>
+                <option value="CLOSE">CLOSE</option>
+              </select>
+            </div>
+            <div class="field inline-field">
+              <label for="exp-ank-cap">Ank Retention Cap (₹)</label>
+              <input id="exp-ank-cap" type="number" min="0" step="100" value="1000" />
+            </div>
+            <div class="field inline-field">
+              <label for="exp-jodi-cap">Jodi Retention Cap (₹)</label>
+              <input id="exp-jodi-cap" type="number" min="0" step="50" value="200" />
+            </div>
+            <button type="button" id="calc-exposure-btn" class="btn btn-blue">Recalculate Load</button>
+          </div>
+          <div id="exposure-summary-strip" class="kpi-grid compact"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Single Ank Load &amp; Cutting (0–9)</h3>
+              <span class="badge badge-red">Red = Loss Outcome</span>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Time</th>
-                    <th>Market</th>
-                    <th>Player / Agent</th>
-                    <th>Game</th>
-                    <th>Session</th>
-                    <th>Number</th>
+                    <th>Ank</th>
                     <th>Stake</th>
-                    <th>Rate</th>
-                    <th>Status</th>
                     <th>Payout</th>
-                    <th>Control</th>
+                    <th>Net P/L</th>
+                    <th>Cut (Pass)</th>
+                    <th>Retain</th>
                   </tr>
                 </thead>
-                <tbody id="bets-table-body"></tbody>
+                <tbody id="exp-ank-body"></tbody>
               </table>
             </div>
           </div>
-        </section>
-
-        <!-- TAB 4: LOAD, EXPOSURE & CUTTING -->
-        <section id="tab-exposure" class="tab-panel">
-          <div class="section-head">
-            <h2>Live Load, Exposure &amp; Khaiwal Cutting Calculator</h2>
-          </div>
-
-          <div class="card">
-            <div class="filter-bar wrap">
-              <div class="field inline-field">
-                <label for="exp-market">Market</label>
-                <select id="exp-market"></select>
-              </div>
-              <div class="field inline-field">
-                <label for="exp-session">Session</label>
-                <select id="exp-session">
-                  <option value="OPEN">OPEN</option>
-                  <option value="CLOSE">CLOSE</option>
-                </select>
-              </div>
-              <div class="field inline-field">
-                <label for="exp-ank-cap">Ank Retention Cap (₹)</label>
-                <input id="exp-ank-cap" type="number" min="0" step="100" value="1000" />
-              </div>
-              <div class="field inline-field">
-                <label for="exp-jodi-cap">Jodi Retention Cap (₹)</label>
-                <input id="exp-jodi-cap" type="number" min="0" step="50" value="200" />
-              </div>
-              <button type="button" id="calc-exposure-btn" class="btn btn-blue">Recalculate Load</button>
-            </div>
-            <div id="exposure-summary-strip" class="kpi-grid compact"></div>
-          </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Single Ank Load &amp; Cutting Table (0–9)</h3>
-                <span class="badge badge-red">Red = Loss Outcome</span>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Ank</th>
-                      <th>Stake</th>
-                      <th>Payout</th>
-                      <th>Net P/L</th>
-                      <th>Cut (Pass)</th>
-                      <th>Retain</th>
-                    </tr>
-                  </thead>
-                  <tbody id="exp-ank-body"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Combined Panna Outcome Risk (Top 15 Danger)</h3>
-                <span class="badge badge-yellow">Includes Ank + Panna Payout</span>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Panna</th>
-                      <th>Type</th>
-                      <th>Ank</th>
-                      <th>Panna Stake</th>
-                      <th>Total Payout</th>
-                      <th>Net House P/L</th>
-                    </tr>
-                  </thead>
-                  <tbody id="exp-panna-risk-body"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Jodi 10×10 Load &amp; Risk Matrix (00–99)</h3>
-              <div class="legend-row">
-                <span class="badge badge-white">Empty</span>
-                <span class="badge badge-blue">Safe / Active</span>
-                <span class="badge badge-yellow">Cut Exceeded</span>
-                <span class="badge badge-red">Loss Risk</span>
-              </div>
-            </div>
-            <div id="jodi-matrix" class="jodi-matrix"></div>
-          </div>
-        </section>
-
-        <!-- TAB 5: USER CONTROL & WALLET REQUESTS -->
-        <section id="tab-users" class="tab-panel">
-          <div class="section-head">
-            <h2>User Controls, Deposit/Withdraw Requests &amp; Khata</h2>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Player Deposit &amp; Withdraw Requests Queue</h3>
-              <span class="badge badge-yellow">Approve / Reject in Real Time</span>
+              <h3>Combined Panna Risk (Top 15 Danger)</h3>
+              <span class="badge badge-yellow">Ank + Panna Payout</span>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Time</th>
+                    <th>Panna</th>
+                    <th>Type</th>
+                    <th>Ank</th>
+                    <th>Panna Stake</th>
+                    <th>Total Payout</th>
+                    <th>Net House P/L</th>
+                  </tr>
+                </thead>
+                <tbody id="exp-panna-risk-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Jodi 10×10 Load &amp; Risk Matrix (00–99)</h3>
+          </div>
+          <div id="jodi-matrix" class="jodi-matrix"></div>
+        </div>
+      </section>
+
+      <!-- 5. AGENTS, SUB-USERS & WALLET REQUESTS -->
+      <section id="tab-users" class="tab-panel">
+        <div class="section-head">
+          <h2>Agents, Sub-Users &amp; Khata Management</h2>
+        </div>
+
+        <!-- Sub-User Management (Admin Only) -->
+        <div id="subuser-admin-section" class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Create Sub-User / Operator (e.g. SIDHU)</h3>
+              <span class="badge badge-blue">Admin Only</span>
+            </div>
+            <form id="create-staff-form" class="form-stack">
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="stf-username">Login Username</label>
+                  <input id="stf-username" type="text" required placeholder="e.g. raju" />
+                </div>
+                <div class="field">
+                  <label for="stf-display">Display Name</label>
+                  <input id="stf-display" type="text" required placeholder="e.g. RAJU" />
+                </div>
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="stf-pass">Password (min 6)</label>
+                  <input id="stf-pass" type="text" value="Staff@123" minlength="6" required />
+                </div>
+                <div class="field">
+                  <label for="stf-declare">Can Declare Results?</label>
+                  <select id="stf-declare">
+                    <option value="false">No (Entry &amp; Payment Only)</option>
+                    <option value="true">Yes (Allow Result Declare)</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-blue">Create Sub-User</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Sub-Users &amp; Admins Directory</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Display</th>
+                    <th>Role</th>
+                    <th>Result Access</th>
+                    <th>Status</th>
+                    <th>Controls</th>
+                  </tr>
+                </thead>
+                <tbody id="staff-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Create Agent / Player (with Short Code)</h3>
+            </div>
+            <form id="create-user-form" class="form-stack">
+              <div class="three-col-tight">
+                <div class="field">
+                  <label for="usr-code">Agent Code</label>
+                  <input id="usr-code" type="text" placeholder="e.g. 105" />
+                </div>
+                <div class="field">
+                  <label for="usr-name">Full Name</label>
+                  <input id="usr-name" type="text" required placeholder="e.g. Rajesh Verma" />
+                </div>
+                <div class="field">
+                  <label for="usr-phone">Mobile</label>
+                  <input id="usr-phone" type="text" maxlength="15" required placeholder="9876543211" />
+                </div>
+              </div>
+              <div class="three-col-tight">
+                <div class="field">
+                  <label for="usr-type">Type</label>
+                  <select id="usr-type">
+                    <option value="AGENT">AGENT</option>
+                    <option value="PLAYER">PLAYER</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="usr-comm">Commission %</label>
+                  <input id="usr-comm" type="number" min="0" max="20" step="0.5" value="5" />
+                </div>
+                <div class="field">
+                  <label for="usr-balance">Opening Balance</label>
+                  <input id="usr-balance" type="number" min="0" step="100" value="10000" />
+                </div>
+              </div>
+              <input id="usr-pass" type="hidden" value="Player@123" />
+              <input id="usr-max-bet" type="hidden" value="50000" />
+              <button type="submit" class="btn btn-blue">Create Agent / Player</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Pending Player Wallet Requests</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
                     <th>Player</th>
                     <th>Type</th>
                     <th>Amount</th>
-                    <th>UTR / Reference</th>
+                    <th>Ref</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
@@ -472,259 +587,146 @@
               </table>
             </div>
           </div>
+        </div>
 
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Create Player / Khaiwal Agent</h3>
-              </div>
-              <form id="create-user-form" class="form-stack">
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="usr-name">Full Name</label>
-                    <input id="usr-name" type="text" required placeholder="e.g. Rajesh Verma" />
-                  </div>
-                  <div class="field">
-                    <label for="usr-phone">Mobile (Login ID)</label>
-                    <input id="usr-phone" type="text" maxlength="15" required placeholder="9876543211" />
-                  </div>
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="usr-pass">Initial Password</label>
-                    <input id="usr-pass" type="text" value="Player@123" minlength="6" required />
-                  </div>
-                  <div class="field">
-                    <label for="usr-type">Account Type</label>
-                    <select id="usr-type">
-                      <option value="PLAYER">PLAYER</option>
-                      <option value="AGENT">AGENT (Khaiwal)</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="three-col-tight">
-                  <div class="field">
-                    <label for="usr-comm">Commission %</label>
-                    <input id="usr-comm" type="number" min="0" max="20" step="0.5" value="0" />
-                  </div>
-                  <div class="field">
-                    <label for="usr-balance">Opening Balance</label>
-                    <input id="usr-balance" type="number" min="0" step="100" value="5000" />
-                  </div>
-                  <div class="field">
-                    <label for="usr-max-bet">Max Bet Cap</label>
-                    <input id="usr-max-bet" type="number" min="10" step="100" value="50000" />
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-blue">Create Account</button>
-              </form>
+        <div class="card">
+          <div class="card-head">
+            <h3>Agents &amp; Players Directory</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Mobile</th>
+                  <th>Type</th>
+                  <th>Balance</th>
+                  <th>Limits</th>
+                  <th>Status</th>
+                  <th>Controls</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Transaction Ledger (Khata Passbook)</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Account</th>
+                  <th>Type</th>
+                  <th>Amount</th>
+                  <th>Balance After</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. RATES, DB & SECURITY -->
+      <section id="tab-rates" class="tab-panel">
+        <div class="section-head">
+          <h2>Payout Rates, TiDB/MySQL Status &amp; Security</h2>
+          <button type="button" id="reset-demo-btn" class="btn btn-yellow btn-sm">Reset Demo Data</button>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Game Multiplier Rates (Per ₹1 Stake)</h3>
             </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Direct Wallet Deposit / Withdraw</h3>
-              </div>
-              <form id="wallet-form" class="form-stack">
+            <form id="rates-form" class="form-stack">
+              <div class="two-col-tight">
                 <div class="field">
-                  <label for="wal-user">Select Account</label>
-                  <select id="wal-user" required></select>
-                </div>
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="wal-action">Transaction</label>
-                    <select id="wal-action">
-                      <option value="DEPOSIT">DEPOSIT (+)</option>
-                      <option value="WITHDRAW">WITHDRAW (-)</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="wal-amount">Amount (₹)</label>
-                    <input id="wal-amount" type="number" min="1" step="1" required placeholder="5000" />
-                  </div>
+                  <label for="rate-SINGLE">Single Ank (9.5 = 10 ka 95)</label>
+                  <input id="rate-SINGLE" type="number" step="0.1" min="1" required />
                 </div>
                 <div class="field">
-                  <label for="wal-note">Remark / Note</label>
-                  <input id="wal-note" type="text" placeholder="Cash received / UPI settlement" />
+                  <label for="rate-JODI">Jodi (95 = 10 ka 950)</label>
+                  <input id="rate-JODI" type="number" step="0.5" min="1" required />
                 </div>
-                <button type="submit" class="btn btn-blue">Update Wallet</button>
-              </form>
-            </div>
+                <div class="field">
+                  <label for="rate-SP">Single Panna (SP)</label>
+                  <input id="rate-SP" type="number" step="1" min="1" required />
+                </div>
+                <div class="field">
+                  <label for="rate-DP">Double Panna (DP)</label>
+                  <input id="rate-DP" type="number" step="1" min="1" required />
+                </div>
+                <div class="field">
+                  <label for="rate-TP">Triple Panna (TP)</label>
+                  <input id="rate-TP" type="number" step="1" min="1" required />
+                </div>
+                <div class="field">
+                  <label for="rate-HALF_SANGAM">Half Sangam</label>
+                  <input id="rate-HALF_SANGAM" type="number" step="1" min="1" required />
+                </div>
+                <div class="field">
+                  <label for="rate-FULL_SANGAM">Full Sangam</label>
+                  <input id="rate-FULL_SANGAM" type="number" step="1" min="1" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-blue">Save Payout Rates</button>
+            </form>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Accounts Control Directory (Block / Limits / Password Reset)</h3>
+              <h3>Change Password &amp; Database Mode</h3>
             </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Mobile</th>
-                    <th>Type</th>
-                    <th>Balance</th>
-                    <th>Min / Max Bet</th>
-                    <th>Status</th>
-                    <th>Admin Controls</th>
-                  </tr>
-                </thead>
-                <tbody id="users-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Transaction Ledger (Khata Passbook)</h3>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Account</th>
-                    <th>Type</th>
-                    <th>Amount</th>
-                    <th>Balance After</th>
-                    <th>Note</th>
-                  </tr>
-                </thead>
-                <tbody id="ledger-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 6: RATES & PANNA CHART -->
-        <section id="tab-rates" class="tab-panel">
-          <div class="section-head">
-            <h2>Payout Rates &amp; 220 Panna Reference Chart</h2>
-          </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Game Multiplier Rates (Per ₹1 Stake)</h3>
+            <p class="muted" style="margin-top:0;">Active Database: <code id="sec-db-mode">Checking...</code></p>
+            <form id="change-password-form" class="form-stack">
+              <div class="field">
+                <label for="sec-cur-pass">Current Password</label>
+                <input id="sec-cur-pass" type="password" required />
               </div>
-              <form id="rates-form" class="form-stack">
-                <div class="two-col-tight">
-                  <div class="field">
-                    <label for="rate-SINGLE">Single Ank (9.5 = 10 ka 95)</label>
-                    <input id="rate-SINGLE" type="number" step="0.1" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-JODI">Jodi (95 = 10 ka 950)</label>
-                    <input id="rate-JODI" type="number" step="0.5" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-SP">Single Panna (SP)</label>
-                    <input id="rate-SP" type="number" step="1" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-DP">Double Panna (DP)</label>
-                    <input id="rate-DP" type="number" step="1" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-TP">Triple Panna (TP)</label>
-                    <input id="rate-TP" type="number" step="1" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-HALF_SANGAM">Half Sangam</label>
-                    <input id="rate-HALF_SANGAM" type="number" step="1" min="1" required />
-                  </div>
-                  <div class="field">
-                    <label for="rate-FULL_SANGAM">Full Sangam</label>
-                    <input id="rate-FULL_SANGAM" type="number" step="1" min="1" required />
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-blue">Save Payout Rates</button>
-              </form>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Instant Panna &amp; Ank Calculator</h3>
+              <div class="field">
+                <label for="sec-new-pass">New Password (min 8 characters)</label>
+                <input id="sec-new-pass" type="password" minlength="8" required />
               </div>
-              <div class="form-stack">
-                <div class="field">
-                  <label for="panna-calc-input">Enter any 3 digits (e.g. 812 or 019)</label>
-                  <input id="panna-calc-input" type="text" maxlength="3" placeholder="e.g. 812" />
-                </div>
-                <div id="panna-calc-output" class="preview-box">
-                  Type 3 digits above to see Canonical Panna order (1..9,0), Panna Type (SP/DP/TP), and Ank sum.
-                </div>
-              </div>
-            </div>
+              <button type="submit" class="btn btn-blue">Update My Password</button>
+            </form>
           </div>
+        </div>
 
-          <div class="card">
-            <div class="card-head">
-              <h3>Complete 220 Matka Panna Chart (Grouped by Ank 0–9)</h3>
-              <span class="badge badge-blue">120 SP · 90 DP · 10 TP</span>
-            </div>
-            <div id="panna-chart-grid" class="panna-chart-grid"></div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Complete 220 Matka Panna Chart</h3>
           </div>
-        </section>
+          <div id="panna-chart-grid" class="panna-chart-grid"></div>
+        </div>
 
-        <!-- TAB 7: SECURITY & AUDIT -->
-        <section id="tab-security" class="tab-panel">
-          <div class="section-head">
-            <h2>Security Controls, Database Status &amp; Audit Log</h2>
+        <div class="card">
+          <div class="card-head">
+            <h3>Activity Audit Log</h3>
           </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head">
-                <h3>Change Admin Password</h3>
-              </div>
-              <form id="change-password-form" class="form-stack">
-                <div class="field">
-                  <label for="sec-cur-pass">Current Password</label>
-                  <input id="sec-cur-pass" type="password" required />
-                </div>
-                <div class="field">
-                  <label for="sec-new-pass">New Password (min 8 characters)</label>
-                  <input id="sec-new-pass" type="password" minlength="8" required />
-                </div>
-                <button type="submit" class="btn btn-blue">Update Password &amp; Revoke Old Sessions</button>
-              </form>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3>Deployment &amp; Security Posture</h3>
-              </div>
-              <ul class="security-list">
-                <li><strong>Active Database Engine:</strong> <code id="sec-db-mode">Checking...</code></li>
-                <li><strong>Password Storage:</strong> <code>scrypt</code> + 16-byte random salt + constant-time verify</li>
-                <li><strong>Vercel-Ready Sessions:</strong> Stateless HMAC-SHA256 signed <code>HttpOnly; SameSite=Strict</code> cookie</li>
-                <li><strong>CSRF &amp; Brute-Force:</strong> Per-session <code>X-CSRF-Token</code> + 5-attempt lockout</li>
-                <li><strong>XSS &amp; Headers:</strong> Strict CSP, <code>X-Frame-Options: DENY</code>, safe DOM rendering</li>
-              </ul>
-            </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body"></tbody>
+            </table>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Admin &amp; Player Activity Audit Log</h3>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody id="audit-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script src="/admin.js"></script>

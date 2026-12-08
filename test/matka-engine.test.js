@@ -283,7 +283,7 @@ test('End-to-end Admin & Player Real-Time Flow: login, player bet, wallet approv
     await fetch(`${baseUrl}/api/users/control`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': adminJson.csrfToken },
-      body: JSON.stringify({ userId: 'usr_ramesh', blocked: true }),
+      body: JSON.stringify({ userId: 'usr_ramesh_101', blocked: true }),
     });
     const blockedCheck = await fetch(`${baseUrl}/api/player/snapshot`, { headers: { Cookie: playerCookie } });
     assert.equal(blockedCheck.status, 401);
@@ -306,6 +306,150 @@ test('End-to-end Admin & Player Real-Time Flow: login, player bet, wallet approv
     assert.equal(rbRes.status, 200);
     const rbJson = await rbRes.json();
     assert.equal(rbJson.reversedPayout, 33900);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('CRM 13 Entry Modes expand accurately (Chokada, Cycle, Cut, Running, Beriz, Farak, SP/DP/TP)', () => {
+  assert.deepEqual(engine.getChokadaPannas('1234'), ['123', '124', '134', '234']);
+  assert.equal(engine.getCyclePannas('12').length, 10);
+  assert.deepEqual(engine.getCutPannas('123'), ['123', '128', '137', '178', '236', '268', '367', '678']);
+  assert.equal(engine.getRunningPannas('ALL').length, 8);
+  assert.deepEqual(engine.getBerizJodis('5'), ['05', '14', '23', '32', '41', '50', '69', '78', '87', '96']);
+  assert.deepEqual(engine.getFarakJodis('3'), ['03', '14', '25', '36', '47', '58', '69', '70', '81', '92']);
+
+  const spForAnk1 = engine.expandCrmEntry({ mode: 'OPEN_PAN', numberInput: '1', amount: 10, pannaFilter: 'SP', panSession: 'OPEN' });
+  assert.equal(spForAnk1.items.length, 12);
+  assert.ok(spForAnk1.items.every((i) => i.gameType === 'SP' && engine.calculateAnk(i.number) === '1'));
+
+  const ulta = engine.expandCrmEntry({ mode: 'ULTA_PAN', numberInput: '942', amount: 30, panSession: 'OPEN' });
+  assert.equal(ulta.items[0].number, '249');
+});
+
+test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/SaveMsg, Add Payment, & Staff Block', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'matka-crm-'));
+  const dbPath = path.join(tmpDir, 'db.json');
+  const store = new JsonDataStore(dbPath);
+  const { server } = createAppServer({ store });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Sub-User SIDHU logs in
+    const subLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'sidhu', password: 'Sidhu@123' }),
+    });
+    assert.equal(subLogin.status, 200);
+    const subCookie = subLogin.headers.get('set-cookie').split(';')[0];
+    const subJson = await subLogin.json();
+    assert.equal(subJson.user.displayName, 'SIDHU');
+    assert.equal(subJson.user.role, 'SUBUSER');
+
+    // 2. Lookup Agent 098 -> mahesh ramnaik
+    const lookupRes = await fetch(`${baseUrl}/api/agents/lookup?code=098`, { headers: { Cookie: subCookie } });
+    const lookupJson = await lookupRes.json();
+    assert.equal(lookupJson.agent.name, 'mahesh ramnaik');
+
+    // 3. Submit a CHOKADA CRM card (1234 -> 4 Pannas @ 25 = 100)
+    const cardRes = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({
+        marketId: 'mkt_mumbai',
+        agentCode: '098',
+        mode: 'CHOKADA',
+        numberInput: '1234',
+        amount: 25,
+        panSession: 'OPEN',
+      }),
+    });
+    assert.equal(cardRes.status, 201);
+    const cardJson = await cardRes.json();
+    assert.equal(cardJson.card.itemCount, 4);
+    assert.equal(cardJson.card.totalAmount, 100);
+    assert.equal(cardJson.userBalance, 84900);
+
+    // 4. Edit card amount to 50 -> total becomes 200 (balance 84800)
+    const editRes = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({ cardId: cardJson.card.id, amount: 50 }),
+    });
+    assert.equal(editRes.status, 200);
+    const editJson = await editRes.json();
+    assert.equal(editJson.userBalance, 84800);
+
+    // 5. Save Msg assigns MSG #N
+    const saveMsgRes = await fetch(`${baseUrl}/api/crm/save-msg`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_mumbai', userId: lookupJson.agent.id }),
+    });
+    assert.equal(saveMsgRes.status, 200);
+    const saveMsgJson = await saveMsgRes.json();
+    assert.match(saveMsgJson.msgNo, /^MSG #\d+$/);
+
+    // 6. Delete card -> refunds 200 (balance back to 85000)
+    const delRes = await fetch(`${baseUrl}/api/crm/cards/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({ cardId: cardJson.card.id }),
+    });
+    assert.equal(delRes.status, 200);
+    const delJson = await delRes.json();
+    assert.equal(delJson.refunded, 200);
+    assert.equal(delJson.userBalance, 85000);
+
+    // 7. Sub-User submits ADD PAYMENT CREDIT 5000 for 098 -> balance 90000
+    const payRes = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({
+        agentIdOrCode: '098',
+        marketId: 'mkt_mumbai',
+        paymentMedium: 'UPI',
+        transactionHead: 'COLLECTION',
+        transactionType: 'CREDIT',
+        amount: 5000,
+        note: 'Cash collected',
+      }),
+    });
+    assert.equal(payRes.status, 201);
+    const payJson = await payRes.json();
+    assert.equal(payJson.user.balance, 90000);
+
+    // 8. Sub-User cannot declare result without permission (403)
+    const forbidRes = await fetch(`${baseUrl}/api/results/declare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_mumbai', session: 'OPEN', panna: '128' }),
+    });
+    assert.equal(forbidRes.status, 403);
+
+    // 9. Admin logs in and blocks Sub-User SIDHU -> SIDHU session fails with 401
+    const admLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Admin@123' }),
+    });
+    const admCookie = admLogin.headers.get('set-cookie').split(';')[0];
+    const admJson = await admLogin.json();
+
+    const blockStaffRes = await fetch(`${baseUrl}/api/staff/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ staffId: 'adm_sidhu', blocked: true }),
+    });
+    assert.equal(blockStaffRes.status, 200);
+
+    const subAfterBlock = await fetch(`${baseUrl}/api/dashboard`, { headers: { Cookie: subCookie } });
+    assert.equal(subAfterBlock.status, 401);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

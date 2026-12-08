@@ -7,10 +7,15 @@
     csrfToken: null,
     dashboard: null,
     users: [],
+    staff: [],
     rates: {},
     pannas: [],
+    crmData: { cards: [], msgList: [], totals: { openTotal: 0, closeTotal: 0, grandTotal: 0 }, market: null },
+    payments: [],
     syncVersion: 0,
     currentTab: 'dashboard',
+    activeMode: 'OPEN_PAN',
+    pannaFilter: '',
     pollTimer: null,
   };
 
@@ -51,6 +56,10 @@
     return new Date(iso).toLocaleString('en-IN', {
       day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
     });
+  }
+
+  function todayStr() {
+    return new Date().toISOString().slice(0, 10);
   }
 
   function toast(message, type = 'success') {
@@ -101,7 +110,18 @@
     return { input: str, canonical, isCanonical: str === canonical, type, ank };
   }
 
+  function openDrawer() {
+    document.getElementById('drawer-backdrop').classList.remove('hidden');
+    document.getElementById('drawer-menu').classList.remove('hidden');
+  }
+
+  function closeDrawer() {
+    document.getElementById('drawer-backdrop').classList.add('hidden');
+    document.getElementById('drawer-menu').classList.add('hidden');
+  }
+
   function showLogin() {
+    closeDrawer();
     document.getElementById('login-view').classList.remove('hidden');
     document.getElementById('app-shell').classList.add('hidden');
   }
@@ -109,11 +129,19 @@
   function showApp() {
     document.getElementById('login-view').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
-    document.getElementById('admin-badge').textContent = `${state.user.username} (${state.user.role})`;
+    const label = state.user.displayName || state.user.username.toUpperCase();
+    document.getElementById('admin-badge').textContent = `${label} (${state.user.role})`;
+    document.getElementById('drawer-user-label').textContent = label;
+
+    const subSection = document.getElementById('subuser-admin-section');
+    if (subSection) {
+      subSection.classList.toggle('hidden', state.user.role !== 'ADMIN');
+    }
   }
 
   function formatMarketDisplay(m) {
-    return `${m.openPanna || 'xxx'} - ${m.jodi || (m.openAnk ? `${m.openAnk}x` : 'xx')} - ${m.closePanna || 'xxx'}`;
+    if (!m) return '* - ** - *';
+    return `${m.openPanna || '*'} - ${m.jodi || (m.openAnk ? `${m.openAnk}*` : '**')} - ${m.closePanna || '*'}`;
   }
 
   function statusBadge(status) {
@@ -123,32 +151,211 @@
     return el('span', { className: 'badge badge-red', textContent: status });
   }
 
-  function populateDropdowns() {
-    const markets = state.dashboard?.markets || [];
-    const users = state.users || [];
+  function lookupAgentByCode(code) {
+    const clean = String(code || '').trim().toLowerCase();
+    if (!clean) return null;
+    return state.users.find(
+      (u) => (u.agentCode && u.agentCode.toLowerCase() === clean) || u.phone === clean || u.id === clean
+    ) || null;
+  }
 
-    for (const id of ['res-market', 'bet-market', 'bulk-market', 'exp-market', 'filter-bet-market']) {
-      const sel = document.getElementById(id);
-      const prev = sel.value;
-      clearEl(sel);
-      if (id === 'filter-bet-market') sel.appendChild(el('option', { value: '', textContent: 'All Markets' }));
-      for (const m of markets) {
-        sel.appendChild(el('option', { value: m.id, textContent: `${m.name} (${m.status})` }));
-      }
-      if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  function syncAgentCodeInputs() {
+    const dl = document.getElementById('agent-code-list');
+    clearEl(dl);
+    for (const u of state.users) {
+      dl.appendChild(el('option', {
+        value: u.agentCode || u.phone,
+        label: `${u.name} (${fmtMoney(u.balance)})`,
+      }));
     }
 
-    for (const id of ['bet-user', 'bulk-user', 'wal-user']) {
+    const crmCode = document.getElementById('crm-agent-code').value;
+    const foundCrm = lookupAgentByCode(crmCode);
+    document.getElementById('crm-agent-name').value = foundCrm ? foundCrm.name : '';
+
+    const payCode = document.getElementById('pay-agent-code').value;
+    const foundPay = lookupAgentByCode(payCode);
+    document.getElementById('pay-agent-name').value = foundPay ? foundPay.name : '';
+  }
+
+  function populateDropdowns() {
+    const markets = state.dashboard?.markets || [];
+    for (const id of ['crm-market', 'res-market', 'exp-market', 'pay-market']) {
       const sel = document.getElementById(id);
       const prev = sel.value;
       clearEl(sel);
-      for (const u of users) {
-        sel.appendChild(el('option', {
-          value: u.id,
-          textContent: `${u.name} [${u.type}${u.blocked ? '·BLOCKED' : ''}] (${fmtMoney(u.balance)})`,
-        }));
+      if (id === 'pay-market') {
+        sel.appendChild(el('option', { value: '', textContent: 'Select Market (All)' }));
       }
-      if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+      for (const m of markets) {
+        sel.appendChild(el('option', { value: m.id, textContent: m.name }));
+      }
+      if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else if (id === 'crm-market' && markets.length > 0 && !sel.value) {
+        sel.value = markets[0].id;
+      }
+    }
+  }
+
+  async function refreshCrmWorkspace() {
+    const marketId = document.getElementById('crm-market').value;
+    const entryDate = document.getElementById('crm-date').value || todayStr();
+    const agentCode = document.getElementById('crm-agent-code').value.trim();
+    const agent = lookupAgentByCode(agentCode);
+    const msgNo = document.getElementById('crm-msg-no').value || 'ALL';
+
+    const params = new URLSearchParams();
+    if (marketId) params.set('marketId', marketId);
+    if (agent) params.set('userId', agent.id);
+    if (entryDate) params.set('entryDate', entryDate);
+    if (msgNo) params.set('msgNo', msgNo);
+
+    const data = await api(`/api/crm/cards?${params.toString()}`);
+    state.crmData = data;
+
+    // Update MSG NO dropdown dynamically while preserving current selection
+    const msgSel = document.getElementById('crm-msg-no');
+    const prevMsg = msgSel.value;
+    clearEl(msgSel);
+    msgSel.appendChild(el('option', { value: 'ALL', textContent: 'All Msgs' }));
+    msgSel.appendChild(el('option', { value: 'Null', textContent: 'Null (Unsaved)' }));
+    for (const mName of data.msgList || []) {
+      msgSel.appendChild(el('option', { value: mName, textContent: mName }));
+    }
+    if (Array.from(msgSel.options).some((o) => o.value === prevMsg)) msgSel.value = prevMsg;
+
+    document.getElementById('crm-open-msg').value = String(data.totals.openTotal || 0);
+    document.getElementById('crm-close-msg').value = String(data.totals.closeTotal || 0);
+    document.getElementById('sum-open').textContent = fmtMoney(data.totals.openTotal);
+    document.getElementById('sum-close').textContent = fmtMoney(data.totals.closeTotal);
+    document.getElementById('sum-total').textContent = fmtMoney(data.totals.grandTotal);
+    document.getElementById('sum-result').textContent = formatMarketDisplay(data.market);
+
+    renderCrmCards();
+  }
+
+  function getCardHeaderClass(entryMode, session) {
+    if (session === 'CLOSE' || entryMode === 'CLOSE' || entryMode === 'CLOSEPAN') return 'close';
+    if (entryMode === 'OPEN') return 'open';
+    if (entryMode === 'JODI' || entryMode === 'BERIZ' || entryMode === 'FARAK') return 'jodi';
+    return 'pan';
+  }
+
+  function renderCrmCards() {
+    const grid = document.getElementById('crm-cards-grid');
+    clearEl(grid);
+    const cards = state.crmData.cards || [];
+    const grouped = document.getElementById('crm-grouped-toggle').checked;
+
+    if (cards.length === 0) {
+      grid.appendChild(
+        el('div', {
+          className: 'card',
+          style: 'grid-column: 1 / -1; text-align:center;',
+          textContent: 'No entries for this Agent / Market / Date yet. Enter numbers above and click SUBMIT.',
+        })
+      );
+      return;
+    }
+
+    if (grouped) {
+      const buckets = new Map();
+      for (const c of cards) {
+        const key = `${c.entryMode}|${c.session}|${c.amountPerNumber}`;
+        const existing = buckets.get(key) || {
+          entryMode: c.entryMode,
+          session: c.session,
+          amountPerNumber: c.amountPerNumber,
+          numbers: [],
+          totalAmount: 0,
+          count: 0,
+        };
+        existing.numbers.push(c.displayNumbers);
+        existing.totalAmount += c.totalAmount;
+        existing.count += 1;
+        buckets.set(key, existing);
+      }
+
+      for (const g of buckets.values()) {
+        const hdrCls = getCardHeaderClass(g.entryMode, g.session);
+        grid.appendChild(
+          el('div', { className: 'crm-ticket-card' }, [
+            el('div', { className: `crm-card-head ${hdrCls}`, textContent: `${g.entryMode} (${g.count} cards)` }),
+            el('div', { className: 'crm-card-body' }, [
+              el('div', { className: 'crm-card-nums', textContent: g.numbers.join(', ') }),
+              el('div', { className: 'crm-card-amt', textContent: `${fmtMoney(g.amountPerNumber)} · Sum ${fmtMoney(g.totalAmount)}` }),
+            ]),
+          ])
+        );
+      }
+      return;
+    }
+
+    for (const c of cards) {
+      const hdrCls = getCardHeaderClass(c.entryMode, c.session);
+      const cardNode = el('div', { className: 'crm-ticket-card' }, [
+        el('div', { className: `crm-card-head ${hdrCls}`, textContent: c.entryMode }),
+        el('div', { className: 'crm-card-body' }, [
+          el('div', { className: 'crm-card-nums', textContent: c.displayNumbers }),
+          el('div', { className: 'crm-card-amt', textContent: fmtMoney(c.amountPerNumber) }),
+        ]),
+        el('div', { className: 'crm-card-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'icon-btn repeat',
+            title: 'Repeat / Copy to Input',
+            textContent: '♻',
+            onClick: () => {
+              document.getElementById('crm-number').value = c.displayNumbers;
+              document.getElementById('crm-amount').value = String(c.amountPerNumber);
+              toast(`Copied ${c.entryMode} (${c.displayNumbers}) to entry bar.`, 'info');
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'icon-btn edit',
+            title: 'Edit Numbers / Amount',
+            textContent: '✎',
+            onClick: async () => {
+              const nextNums = window.prompt(`Edit numbers for ${c.entryMode}:`, c.displayNumbers);
+              if (nextNums === null) return;
+              const nextAmt = window.prompt(`Edit amount per number (₹):`, String(c.amountPerNumber));
+              if (nextAmt === null) return;
+              try {
+                await api('/api/crm/cards', {
+                  method: 'PUT',
+                  body: { cardId: c.id, numberInput: nextNums, amount: Number(nextAmt) },
+                });
+                toast('Card updated & wallet adjusted.');
+                await refreshAllData();
+              } catch (err) {
+                toast(err.message, 'error');
+              }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'icon-btn del',
+            title: 'Delete & Refund',
+            textContent: '🗑',
+            onClick: async () => {
+              if (!window.confirm(`Delete ${c.entryMode} (${c.displayNumbers}) and refund ${fmtMoney(c.totalAmount)}?`)) return;
+              try {
+                const res = await api('/api/crm/cards/delete', {
+                  method: 'POST',
+                  body: { cardId: c.id },
+                });
+                toast(`Deleted card & refunded ${fmtMoney(res.refunded)}.`);
+                await refreshAllData();
+              } catch (err) {
+                toast(err.message, 'error');
+              }
+            },
+          }),
+        ]),
+      ]);
+      grid.appendChild(cardNode);
     }
   }
 
@@ -159,44 +366,34 @@
     state.users = usersRes.users;
     state.syncVersion = dash.syncVersion;
 
-    const dbLabel = dash.dbMode === 'MYSQL' ? 'DB: MySQL Live' : 'DB: Local JSON';
+    const dbLabel = dash.dbMode === 'MYSQL' ? 'DB: TiDB / MySQL' : 'DB: Local JSON';
     document.getElementById('db-mode-badge').textContent = dbLabel;
     document.getElementById('sec-db-mode').textContent = dash.dbMode === 'MYSQL'
-      ? 'MySQL (ACID Transactions Enabled)'
-      : 'Local JSON Demo (Set MYSQL_URL / MYSQL_HOST for MySQL)';
+      ? 'TiDB / MySQL (ACID Transactions Active)'
+      : 'Local JSON Demo (Set MYSQL_URL for TiDB Cloud)';
 
     populateDropdowns();
-    renderDashboard();
-    renderConfigForm();
-    renderMarketsTable();
-    await renderUsersWalletAndLedger();
+    syncAgentCodeInputs();
+    renderDailyResultSection();
     renderRatesForm();
+    await refreshCrmWorkspace();
+
+    if (state.currentTab === 'add-payment') await loadPayments();
+    else if (state.currentTab === 'exposure') await loadExposure();
+    else if (state.currentTab === 'users') await renderUsersAndStaff();
+    else if (state.currentTab === 'rates') await loadAuditAndChart();
   }
 
-  function renderConfigForm() {
-    const cfg = state.dashboard?.config;
-    if (!cfg) return;
-    document.getElementById('cfg-notice').value = cfg.notice || '';
-    document.getElementById('cfg-min-bet').value = cfg.minBet ?? 10;
-    document.getElementById('cfg-max-bet').value = cfg.maxBet ?? 50000;
-    document.getElementById('cfg-reg').value = String(Boolean(cfg.allowRegistration));
-    document.getElementById('cfg-maint').value = String(Boolean(cfg.maintenanceMode));
-  }
-
-  function renderDashboard() {
+  function renderDailyResultSection() {
     const s = state.dashboard.summary;
     const kpiBox = document.getElementById('dashboard-kpis');
     clearEl(kpiBox);
-
     const kpis = [
       { label: 'Total Collection', value: fmtMoney(s.totalCollection), cls: '' },
-      { label: 'Total Winning Payout', value: fmtMoney(s.totalPayout), cls: 'red' },
+      { label: 'Winning Payout', value: fmtMoney(s.totalPayout), cls: 'red' },
       { label: 'Net House P/L', value: fmtMoney(s.netHouseProfit), cls: s.netHouseProfit >= 0 ? '' : 'red' },
-      { label: 'Pending Exposure Stake', value: `${fmtMoney(s.pendingVolume)} (${s.pendingCount})`, cls: 'yellow' },
-      { label: 'Wallet Requests Pending', value: `${s.pendingWalletRequests} req(s)`, cls: s.pendingWalletRequests > 0 ? 'red' : '' },
-      { label: 'Users Wallet Pool', value: `${fmtMoney(s.totalPlayerBalances)} (${s.totalUsers} accts)`, cls: '' },
+      { label: 'Pending Exposure', value: `${fmtMoney(s.pendingVolume)} (${s.pendingCount})`, cls: 'yellow' },
     ];
-
     for (const k of kpis) {
       kpiBox.appendChild(
         el('div', { className: `kpi-card ${k.cls}` }, [
@@ -206,99 +403,56 @@
       );
     }
 
-    const mGrid = document.getElementById('dashboard-markets');
-    clearEl(mGrid);
-    for (const m of state.dashboard.markets) {
-      mGrid.appendChild(
-        el('div', { className: 'market-card' }, [
-          el('div', { className: 'market-card-top' }, [
-            el('span', { className: 'market-name', textContent: m.name }),
-            statusBadge(m.status),
-          ]),
-          el('div', { className: 'market-result-box', textContent: formatMarketDisplay(m) }),
-          el('div', { className: 'market-meta' }, [
-            el('span', { textContent: `Open ${m.openTime} · Close ${m.closeTime}` }),
-            el('span', { textContent: m.bettingLocked ? 'LOCKED' : `${m.stats.pendingCount} pending` }),
-          ]),
-          el('div', { className: 'market-meta' }, [
-            el('span', { textContent: `Coll: ${fmtMoney(m.stats.collection)}` }),
-            el('span', {
-              className: m.stats.netProfit >= 0 ? 'text-blue' : 'text-red',
-              textContent: `Net: ${fmtMoney(m.stats.netProfit)}`,
-            }),
-          ]),
-        ])
-      );
-    }
-  }
-
-  function renderMarketsTable() {
     const tbody = document.getElementById('markets-table-body');
     clearEl(tbody);
     for (const m of state.dashboard.markets) {
       const btnRow = el('div', { className: 'btn-row' });
-
       if (m.status !== 'CLOSED' && m.status !== 'HOLIDAY') {
         btnRow.appendChild(
           el('button', {
             type: 'button',
             className: m.bettingLocked ? 'btn btn-blue btn-sm' : 'btn btn-yellow btn-sm',
-            textContent: m.bettingLocked ? 'Unlock Bets' : 'Lock Bets',
+            textContent: m.bettingLocked ? 'Unlock' : 'Lock',
             onClick: async () => {
               try {
-                await api('/api/markets/lock', {
-                  method: 'POST',
-                  body: { marketId: m.id, locked: !m.bettingLocked },
-                });
+                await api('/api/markets/lock', { method: 'POST', body: { marketId: m.id, locked: !m.bettingLocked } });
                 toast(`${m.name} betting ${!m.bettingLocked ? 'locked' : 'unlocked'}.`);
                 await refreshAllData();
-              } catch (err) {
-                toast(err.message, 'error');
-              }
+              } catch (err) { toast(err.message, 'error'); }
             },
           })
         );
       }
-
       if (m.status !== 'CLOSED') {
-        const isHoliday = m.status === 'HOLIDAY';
+        const isHol = m.status === 'HOLIDAY';
         btnRow.appendChild(
           el('button', {
             type: 'button',
             className: 'btn btn-outline btn-sm',
-            textContent: isHoliday ? 'Reopen' : 'Holiday',
+            textContent: isHol ? 'Reopen' : 'Holiday',
             onClick: async () => {
               try {
-                await api('/api/markets/holiday', {
-                  method: 'POST',
-                  body: { marketId: m.id, isHoliday: !isHoliday },
-                });
-                toast(`${m.name} status updated.`);
+                await api('/api/markets/holiday', { method: 'POST', body: { marketId: m.id, isHoliday: !isHol } });
+                toast(`${m.name} updated.`);
                 await refreshAllData();
-              } catch (err) {
-                toast(err.message, 'error');
-              }
+              } catch (err) { toast(err.message, 'error'); }
             },
           })
         );
       }
-
-      if (m.openPanna) {
+      if (m.openPanna && state.user.role === 'ADMIN') {
         btnRow.appendChild(
           el('button', {
             type: 'button',
             className: 'btn btn-red btn-sm',
             textContent: 'Rollback',
             onClick: async () => {
-              if (!window.confirm(`Rollback declared result for ${m.name}? Winning payouts will be reversed.`)) return;
+              if (!window.confirm(`Rollback result for ${m.name}?`)) return;
               try {
                 const res = await api('/api/results/rollback', { method: 'POST', body: { marketId: m.id } });
                 toast(`Rolled back ${m.name}: ${res.reversedCount} bets reset.`);
-                document.getElementById('result-preview-box').classList.add('hidden');
                 await refreshAllData();
-              } catch (err) {
-                toast(err.message, 'error');
-              }
+              } catch (err) { toast(err.message, 'error'); }
             },
           })
         );
@@ -320,65 +474,29 @@
     }
   }
 
-  async function loadBetsTable() {
-    const marketId = document.getElementById('filter-bet-market').value;
-    const status = document.getElementById('filter-bet-status').value;
-    const params = new URLSearchParams();
-    if (marketId) params.set('marketId', marketId);
-    if (status) params.set('status', status);
-
-    const data = await api(`/api/bets?${params.toString()}`);
-    const tbody = document.getElementById('bets-table-body');
+  async function loadPayments() {
+    const res = await api('/api/payments');
+    state.payments = res.payments;
+    const tbody = document.getElementById('payments-table-body');
     clearEl(tbody);
-
-    if (data.bets.length === 0) {
-      tbody.appendChild(el('tr', {}, el('td', { colSpan: 11, className: 'muted', textContent: 'No bets matching filter.' })));
+    if (res.payments.length === 0) {
+      tbody.appendChild(el('tr', {}, el('td', { colSpan: 10, className: 'muted', textContent: 'No payment entries yet.' })));
       return;
     }
-
-    for (const b of data.bets) {
-      const badgeCls = b.status === 'WON' ? 'badge-blue'
-        : b.status === 'LOST' ? 'badge-red'
-          : b.status === 'CANCELLED' ? 'badge-white'
-            : 'badge-yellow';
-
-      const ctrlCell = el('td');
-      if (b.status === 'PENDING') {
-        ctrlCell.appendChild(
-          el('button', {
-            type: 'button',
-            className: 'btn btn-red btn-sm',
-            textContent: 'Cancel & Refund',
-            onClick: async () => {
-              if (!window.confirm(`Cancel bet ${b.gameType} (${b.number}) for ${b.userName} and refund ${fmtMoney(b.amount)}?`)) return;
-              try {
-                await api('/api/bets/cancel', { method: 'POST', body: { betId: b.id } });
-                toast(`Bet refunded to ${b.userName}.`);
-                await refreshAllData();
-                await loadBetsTable();
-              } catch (err) {
-                toast(err.message, 'error');
-              }
-            },
-          })
-        );
-      } else {
-        ctrlCell.textContent = '-';
-      }
-
+    for (const p of res.payments) {
+      const isCredit = p.transactionType === 'CREDIT';
       tbody.appendChild(
         el('tr', {}, [
-          el('td', { textContent: fmtTime(b.createdAt) }),
-          el('td', { textContent: b.marketName }),
-          el('td', { textContent: b.userName }),
-          el('td', { textContent: b.gameType }),
-          el('td', { textContent: b.session }),
-          el('td', {}, el('code', { textContent: b.number })),
-          el('td', { textContent: fmtMoney(b.amount) }),
-          el('td', { textContent: `${b.rateUsed}x` }),
-          el('td', {}, el('span', { className: `badge ${badgeCls}`, textContent: b.status })),
-          el('td', { className: b.payout > 0 ? 'text-blue' : '', textContent: fmtMoney(b.payout) }),
-          ctrlCell,
+          el('td', { textContent: p.entryDate }),
+          el('td', {}, el('code', { textContent: p.agentCode || '-' })),
+          el('td', { textContent: p.agentName }),
+          el('td', { textContent: p.marketName }),
+          el('td', { textContent: p.paymentMedium }),
+          el('td', { textContent: p.transactionHead }),
+          el('td', {}, el('span', { className: isCredit ? 'badge badge-blue' : 'badge badge-red', textContent: p.transactionType })),
+          el('td', { className: isCredit ? 'text-blue' : 'text-red', textContent: fmtMoney(p.amount) }),
+          el('td', { textContent: p.createdBy }),
+          el('td', { textContent: p.note || '-' }),
         ])
       );
     }
@@ -389,249 +507,219 @@
     const session = document.getElementById('exp-session').value;
     const ankCap = document.getElementById('exp-ank-cap').value || 0;
     const jodiCap = document.getElementById('exp-jodi-cap').value || 0;
-
-    const params = new URLSearchParams({ marketId, session, ankCap, jodiCap });
-    const data = await api(`/api/exposure?${params.toString()}`);
+    const data = await api(`/api/exposure?${new URLSearchParams({ marketId, session, ankCap, jodiCap }).toString()}`);
     const exp = data.exposure;
 
     const strip = document.getElementById('exposure-summary-strip');
     clearEl(strip);
-    const items = [
+    for (const it of [
       { label: `${exp.session} Single Coll.`, value: fmtMoney(exp.totals.totalSingleCollection), cls: '' },
       { label: `${exp.session} Panna Coll.`, value: fmtMoney(exp.totals.totalPannaCollection), cls: '' },
       { label: 'Jodi Collection', value: fmtMoney(exp.totals.totalJodiCollection), cls: '' },
-      { label: 'Total Pending Pool', value: fmtMoney(exp.totals.grandPendingCollection), cls: 'yellow' },
+      { label: 'Pending Pool', value: fmtMoney(exp.totals.grandPendingCollection), cls: 'yellow' },
       {
         label: 'Worst Panna Scenario',
-        value: exp.maxSessionLossOutcome
-          ? `${exp.maxSessionLossOutcome.panna} (${fmtMoney(exp.maxSessionLossOutcome.netProfit)})`
-          : '-',
+        value: exp.maxSessionLossOutcome ? `${exp.maxSessionLossOutcome.panna} (${fmtMoney(exp.maxSessionLossOutcome.netProfit)})` : '-',
         cls: exp.maxSessionLossOutcome && exp.maxSessionLossOutcome.netProfit < 0 ? 'red' : '',
       },
-    ];
-    for (const it of items) {
-      strip.appendChild(
-        el('div', { className: `kpi-card ${it.cls}` }, [
-          el('div', { className: 'kpi-label', textContent: it.label }),
-          el('div', { className: 'kpi-value', textContent: it.value }),
-        ])
-      );
+    ]) {
+      strip.appendChild(el('div', { className: `kpi-card ${it.cls}` }, [
+        el('div', { className: 'kpi-label', textContent: it.label }),
+        el('div', { className: 'kpi-value', textContent: it.value }),
+      ]));
     }
 
     const ankBody = document.getElementById('exp-ank-body');
     clearEl(ankBody);
     for (const row of exp.ankAnalysis) {
-      const trCls = row.netProfitSingleOnly < 0 ? 'row-danger' : row.cutAmount > 0 ? 'row-warn' : '';
-      ankBody.appendChild(
-        el('tr', { className: trCls }, [
-          el('td', {}, el('strong', { textContent: row.digit })),
-          el('td', { textContent: fmtMoney(row.stake) }),
-          el('td', { textContent: fmtMoney(row.potentialPayout) }),
-          el('td', { className: row.netProfitSingleOnly < 0 ? 'text-red' : 'text-blue', textContent: fmtMoney(row.netProfitSingleOnly) }),
-          el('td', { className: row.cutAmount > 0 ? 'text-red' : '', textContent: fmtMoney(row.cutAmount) }),
-          el('td', { textContent: fmtMoney(row.retainedStake) }),
-        ])
-      );
+      ankBody.appendChild(el('tr', { className: row.netProfitSingleOnly < 0 ? 'row-danger' : row.cutAmount > 0 ? 'row-warn' : '' }, [
+        el('td', {}, el('strong', { textContent: row.digit })),
+        el('td', { textContent: fmtMoney(row.stake) }),
+        el('td', { textContent: fmtMoney(row.potentialPayout) }),
+        el('td', { className: row.netProfitSingleOnly < 0 ? 'text-red' : 'text-blue', textContent: fmtMoney(row.netProfitSingleOnly) }),
+        el('td', { className: row.cutAmount > 0 ? 'text-red' : '', textContent: fmtMoney(row.cutAmount) }),
+        el('td', { textContent: fmtMoney(row.retainedStake) }),
+      ]));
     }
 
     const pannaBody = document.getElementById('exp-panna-risk-body');
     clearEl(pannaBody);
     for (const p of exp.highestRiskOutcomes) {
-      pannaBody.appendChild(
-        el('tr', { className: p.netProfit < 0 ? 'row-danger' : '' }, [
-          el('td', {}, el('code', { textContent: p.panna })),
-          el('td', { textContent: p.type }),
-          el('td', { textContent: p.ank }),
-          el('td', { textContent: fmtMoney(p.pannaStake) }),
-          el('td', { textContent: fmtMoney(p.totalPayout) }),
-          el('td', { className: p.netProfit < 0 ? 'text-red' : 'text-blue', textContent: fmtMoney(p.netProfit) }),
-        ])
-      );
+      pannaBody.appendChild(el('tr', { className: p.netProfit < 0 ? 'row-danger' : '' }, [
+        el('td', {}, el('code', { textContent: p.panna })),
+        el('td', { textContent: p.type }),
+        el('td', { textContent: p.ank }),
+        el('td', { textContent: fmtMoney(p.pannaStake) }),
+        el('td', { textContent: fmtMoney(p.totalPayout) }),
+        el('td', { className: p.netProfit < 0 ? 'text-red' : 'text-blue', textContent: fmtMoney(p.netProfit) }),
+      ]));
     }
 
     const matrix = document.getElementById('jodi-matrix');
     clearEl(matrix);
     for (const j of exp.jodiAnalysis) {
       let cellCls = 'jodi-cell';
-      if (j.stake > 0) {
-        if (j.netProfit < 0) cellCls += ' danger';
-        else if (j.cutAmount > 0) cellCls += ' warn';
-        else cellCls += ' active';
-      }
-      matrix.appendChild(
-        el('div', {
-          className: cellCls,
-          title: `Jodi ${j.jodi} | Stake: ${fmtMoney(j.stake)} | Payout: ${fmtMoney(j.potentialPayout)} | Cut: ${fmtMoney(j.cutAmount)}`,
-        }, [
-          el('div', { className: 'jodi-num', textContent: j.jodi }),
-          el('div', { className: 'jodi-amt', textContent: j.stake > 0 ? fmtMoney(j.stake) : '-' }),
-        ])
-      );
+      if (j.stake > 0) cellCls += j.netProfit < 0 ? ' danger' : j.cutAmount > 0 ? ' warn' : ' active';
+      matrix.appendChild(el('div', {
+        className: cellCls,
+        title: `Jodi ${j.jodi} | Stake: ${fmtMoney(j.stake)} | Cut: ${fmtMoney(j.cutAmount)}`,
+      }, [
+        el('div', { className: 'jodi-num', textContent: j.jodi }),
+        el('div', { className: 'jodi-amt', textContent: j.stake > 0 ? fmtMoney(j.stake) : '-' }),
+      ]));
     }
   }
 
-  async function renderUsersWalletAndLedger() {
-    const [wreqRes, ledgerRes] = await Promise.all([
-      api('/api/wallet-requests'),
-      api('/api/ledger'),
-    ]);
+  async function renderUsersAndStaff() {
+    const reqs = [api('/api/wallet-requests'), api('/api/ledger')];
+    if (state.user.role === 'ADMIN') reqs.push(api('/api/staff'));
+    const [wreqRes, ledgerRes, staffRes] = await Promise.all(reqs);
+
+    if (staffRes) {
+      const sBody = document.getElementById('staff-table-body');
+      clearEl(sBody);
+      for (const st of staffRes.staff) {
+        const ctrl = el('div', { className: 'btn-row' });
+        if (st.id !== 'adm_1') {
+          ctrl.appendChild(el('button', {
+            type: 'button',
+            className: st.blocked ? 'btn btn-blue btn-sm' : 'btn btn-red btn-sm',
+            textContent: st.blocked ? 'Unblock' : 'Block',
+            onClick: async () => {
+              try {
+                await api('/api/staff/update', { method: 'POST', body: { staffId: st.id, blocked: !st.blocked } });
+                toast(`${st.displayName} ${!st.blocked ? 'blocked' : 'unblocked'}.`);
+                await renderUsersAndStaff();
+              } catch (err) { toast(err.message, 'error'); }
+            },
+          }));
+          if (st.role === 'SUBUSER') {
+            ctrl.appendChild(el('button', {
+              type: 'button',
+              className: 'btn btn-yellow btn-sm',
+              textContent: st.canDeclareResult ? 'Revoke Result' : 'Allow Result',
+              onClick: async () => {
+                try {
+                  await api('/api/staff/update', { method: 'POST', body: { staffId: st.id, canDeclareResult: !st.canDeclareResult } });
+                  toast(`Updated result permission for ${st.displayName}.`);
+                  await renderUsersAndStaff();
+                } catch (err) { toast(err.message, 'error'); }
+              },
+            }));
+          }
+        }
+        sBody.appendChild(el('tr', { className: st.blocked ? 'row-danger' : '' }, [
+          el('td', {}, el('code', { textContent: st.username })),
+          el('td', { textContent: st.displayName }),
+          el('td', {}, el('span', { className: st.role === 'ADMIN' ? 'badge badge-blue' : 'badge badge-yellow', textContent: st.role })),
+          el('td', { textContent: st.canDeclareResult ? 'Yes' : 'No' }),
+          el('td', {}, el('span', { className: st.blocked ? 'badge badge-red' : 'badge badge-blue', textContent: st.blocked ? 'BLOCKED' : 'ACTIVE' })),
+          el('td', {}, ctrl),
+        ]));
+      }
+    }
 
     // Wallet Requests Queue
     const wBody = document.getElementById('wreq-table-body');
     clearEl(wBody);
-    if (wreqRes.requests.length === 0) {
-      wBody.appendChild(el('tr', {}, el('td', { colSpan: 7, className: 'muted', textContent: 'No wallet requests.' })));
-    } else {
-      for (const r of wreqRes.requests) {
-        const badgeCls = r.status === 'APPROVED' ? 'badge-blue' : r.status === 'REJECTED' ? 'badge-red' : 'badge-yellow';
-        const actCell = el('td');
-        if (r.status === 'PENDING') {
-          actCell.appendChild(
-            el('div', { className: 'btn-row' }, [
-              el('button', {
-                type: 'button',
-                className: 'btn btn-blue btn-sm',
-                textContent: 'Approve',
-                onClick: async () => {
-                  try {
-                    await api('/api/wallet-requests/process', {
-                      method: 'POST',
-                      body: { requestId: r.id, decision: 'APPROVE' },
-                    });
-                    toast(`Approved ${r.reqType} of ${fmtMoney(r.amount)} for ${r.userName}.`);
-                    await refreshAllData();
-                  } catch (err) {
-                    toast(err.message, 'error');
-                  }
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: 'btn btn-red btn-sm',
-                textContent: 'Reject',
-                onClick: async () => {
-                  try {
-                    await api('/api/wallet-requests/process', {
-                      method: 'POST',
-                      body: { requestId: r.id, decision: 'REJECT', adminNote: 'Rejected by Admin' },
-                    });
-                    toast(`Rejected ${r.reqType} for ${r.userName}.`);
-                    await refreshAllData();
-                  } catch (err) {
-                    toast(err.message, 'error');
-                  }
-                },
-              }),
-            ])
-          );
-        } else {
-          actCell.textContent = r.processedAt ? fmtTime(r.processedAt) : '-';
-        }
-
-        wBody.appendChild(
-          el('tr', { className: r.status === 'PENDING' ? 'row-warn' : '' }, [
-            el('td', { textContent: fmtTime(r.createdAt) }),
-            el('td', { textContent: r.userName }),
-            el('td', {}, el('span', { className: r.reqType === 'DEPOSIT' ? 'badge badge-blue' : 'badge badge-yellow', textContent: r.reqType })),
-            el('td', { textContent: fmtMoney(r.amount) }),
-            el('td', { textContent: r.reference }),
-            el('td', {}, el('span', { className: `badge ${badgeCls}`, textContent: r.status })),
-            actCell,
-          ])
-        );
+    for (const r of wreqRes.requests) {
+      const act = el('td');
+      if (r.status === 'PENDING') {
+        act.appendChild(el('div', { className: 'btn-row' }, [
+          el('button', {
+            type: 'button',
+            className: 'btn btn-blue btn-sm',
+            textContent: 'Approve',
+            onClick: async () => {
+              try {
+                await api('/api/wallet-requests/process', { method: 'POST', body: { requestId: r.id, decision: 'APPROVE' } });
+                toast(`Approved ${fmtMoney(r.amount)} for ${r.userName}.`);
+                await refreshAllData();
+              } catch (err) { toast(err.message, 'error'); }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn-red btn-sm',
+            textContent: 'Reject',
+            onClick: async () => {
+              try {
+                await api('/api/wallet-requests/process', { method: 'POST', body: { requestId: r.id, decision: 'REJECT' } });
+                toast(`Rejected request for ${r.userName}.`);
+                await refreshAllData();
+              } catch (err) { toast(err.message, 'error'); }
+            },
+          }),
+        ]));
+      } else {
+        act.textContent = fmtTime(r.processedAt);
       }
+      wBody.appendChild(el('tr', { className: r.status === 'PENDING' ? 'row-warn' : '' }, [
+        el('td', { textContent: r.userName }),
+        el('td', { textContent: r.reqType }),
+        el('td', { textContent: fmtMoney(r.amount) }),
+        el('td', { textContent: r.reference }),
+        el('td', {}, el('span', { className: r.status === 'APPROVED' ? 'badge badge-blue' : r.status === 'REJECTED' ? 'badge badge-red' : 'badge badge-yellow', textContent: r.status })),
+        act,
+      ]));
     }
 
-    // Users Control Table
+    // Agents / Users table
     const uBody = document.getElementById('users-table-body');
     clearEl(uBody);
     for (const u of state.users) {
-      const ctrlRow = el('div', { className: 'btn-row' }, [
+      const ctrl = el('div', { className: 'btn-row' }, [
         el('button', {
           type: 'button',
           className: u.blocked ? 'btn btn-blue btn-sm' : 'btn btn-red btn-sm',
           textContent: u.blocked ? 'Unblock' : 'Block',
           onClick: async () => {
             try {
-              await api('/api/users/control', {
-                method: 'POST',
-                body: { userId: u.id, blocked: !u.blocked },
-              });
+              await api('/api/users/control', { method: 'POST', body: { userId: u.id, blocked: !u.blocked } });
               toast(`${u.name} ${!u.blocked ? 'blocked' : 'unblocked'}.`);
               await refreshAllData();
-            } catch (err) {
-              toast(err.message, 'error');
-            }
+            } catch (err) { toast(err.message, 'error'); }
           },
         }),
         el('button', {
           type: 'button',
           className: 'btn btn-yellow btn-sm',
-          textContent: 'Set Max Bet',
+          textContent: 'Max Bet',
           onClick: async () => {
-            const nextMax = window.prompt(`Enter Max Bet Limit (₹) for ${u.name}:`, String(u.maxBet));
-            if (nextMax === null) return;
+            const val = window.prompt(`Max Bet (₹) for ${u.name}:`, String(u.maxBet));
+            if (val === null) return;
             try {
-              await api('/api/users/control', {
-                method: 'POST',
-                body: { userId: u.id, maxBet: Number(nextMax) },
-              });
-              toast(`Updated Max Bet for ${u.name}.`);
+              await api('/api/users/control', { method: 'POST', body: { userId: u.id, maxBet: Number(val) } });
+              toast('Updated bet limit.');
               await refreshAllData();
-            } catch (err) {
-              toast(err.message, 'error');
-            }
-          },
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn-outline btn-sm',
-          textContent: 'Reset Pass',
-          onClick: async () => {
-            const newPass = window.prompt(`Enter new password (min 6 chars) for ${u.name} (${u.phone}):`, 'Player@123');
-            if (!newPass) return;
-            try {
-              await api('/api/users/control', {
-                method: 'POST',
-                body: { userId: u.id, newPassword: newPass },
-              });
-              toast(`Password reset for ${u.name}.`);
-              await refreshAllData();
-            } catch (err) {
-              toast(err.message, 'error');
-            }
+            } catch (err) { toast(err.message, 'error'); }
           },
         }),
       ]);
-
-      uBody.appendChild(
-        el('tr', { className: u.blocked ? 'row-danger' : '' }, [
-          el('td', { textContent: u.name }),
-          el('td', { textContent: u.phone }),
-          el('td', {}, el('span', { className: u.type === 'AGENT' ? 'badge badge-yellow' : 'badge badge-blue', textContent: `${u.type}${u.commissionPct ? ` (${u.commissionPct}%)` : ''}` })),
-          el('td', { className: 'text-blue', textContent: fmtMoney(u.balance) }),
-          el('td', { textContent: `${fmtMoney(u.minBet)} / ${fmtMoney(u.maxBet)}` }),
-          el('td', {}, el('span', { className: u.blocked ? 'badge badge-red' : 'badge badge-blue', textContent: u.blocked ? 'BLOCKED' : 'ACTIVE' })),
-          el('td', {}, ctrlRow),
-        ])
-      );
+      uBody.appendChild(el('tr', { className: u.blocked ? 'row-danger' : '' }, [
+        el('td', {}, el('code', { textContent: u.agentCode || '-' })),
+        el('td', { textContent: u.name }),
+        el('td', { textContent: u.phone }),
+        el('td', { textContent: `${u.type}${u.commissionPct ? ` (${u.commissionPct}%)` : ''}` }),
+        el('td', { className: 'text-blue', textContent: fmtMoney(u.balance) }),
+        el('td', { textContent: `${fmtMoney(u.minBet)} - ${fmtMoney(u.maxBet)}` }),
+        el('td', {}, el('span', { className: u.blocked ? 'badge badge-red' : 'badge badge-blue', textContent: u.blocked ? 'BLOCKED' : 'ACTIVE' })),
+        el('td', {}, ctrl),
+      ]));
     }
 
-    // Ledger Table
     const lBody = document.getElementById('ledger-table-body');
     clearEl(lBody);
     for (const l of ledgerRes.ledger) {
-      const isCredit = l.amount >= 0;
-      lBody.appendChild(
-        el('tr', {}, [
-          el('td', { textContent: fmtTime(l.createdAt) }),
-          el('td', { textContent: l.userName }),
-          el('td', {}, el('span', { className: isCredit ? 'badge badge-blue' : 'badge badge-red', textContent: l.type })),
-          el('td', { className: isCredit ? 'text-blue' : 'text-red', textContent: (isCredit ? '+' : '') + fmtMoney(l.amount) }),
-          el('td', { textContent: fmtMoney(l.balanceAfter) }),
-          el('td', { textContent: l.note }),
-        ])
-      );
+      const isC = l.amount >= 0;
+      lBody.appendChild(el('tr', {}, [
+        el('td', { textContent: fmtTime(l.createdAt) }),
+        el('td', { textContent: l.userName }),
+        el('td', {}, el('span', { className: isC ? 'badge badge-blue' : 'badge badge-red', textContent: l.type })),
+        el('td', { className: isC ? 'text-blue' : 'text-red', textContent: (isC ? '+' : '') + fmtMoney(l.amount) }),
+        el('td', { textContent: fmtMoney(l.balanceAfter) }),
+        el('td', { textContent: l.note }),
+      ]));
     }
   }
 
@@ -642,87 +730,72 @@
     }
   }
 
-  async function loadPannaChart() {
+  async function loadAuditAndChart() {
     if (state.pannas.length === 0) {
       const res = await api('/api/pannas');
       state.pannas = res.pannas;
     }
     const grid = document.getElementById('panna-chart-grid');
-    if (grid.childElementCount > 0) return;
-    for (const ank of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']) {
-      const group = state.pannas.filter((p) => p.ank === ank);
-      grid.appendChild(
-        el('div', { className: 'panna-group-card' }, [
-          el('div', { className: 'panna-group-head', textContent: `Ank ${ank} (${group.length} Pannas)` }),
+    if (grid.childElementCount === 0) {
+      for (const ank of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']) {
+        const group = state.pannas.filter((p) => p.ank === ank);
+        grid.appendChild(el('div', { className: 'panna-group-card' }, [
+          el('div', { className: 'panna-group-head', textContent: `Ank ${ank} (${group.length})` }),
           el('div', { className: 'panna-chips' }, group.map((p) =>
             el('span', { className: `panna-chip ${p.type}`, textContent: p.panna })
           )),
-        ])
-      );
+        ]));
+      }
     }
-  }
 
-  async function loadAuditLog() {
-    const res = await api('/api/audit');
+    const audit = await api('/api/audit');
     const tbody = document.getElementById('audit-table-body');
     clearEl(tbody);
-    for (const row of res.auditLogs) {
-      tbody.appendChild(
-        el('tr', {}, [
-          el('td', { textContent: fmtTime(row.createdAt) }),
-          el('td', { textContent: row.actor }),
-          el('td', {}, el('span', { className: 'badge badge-blue', textContent: row.action })),
-          el('td', { textContent: row.details }),
-        ])
-      );
+    for (const row of audit.auditLogs) {
+      tbody.appendChild(el('tr', {}, [
+        el('td', { textContent: fmtTime(row.createdAt) }),
+        el('td', { textContent: row.actor }),
+        el('td', {}, el('span', { className: 'badge badge-blue', textContent: row.action })),
+        el('td', { textContent: row.details }),
+      ]));
     }
   }
 
   async function switchTab(tabName) {
     state.currentTab = tabName;
-    document.querySelectorAll('.nav-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
-    document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.id === `tab-${tabName}`));
+    closeDrawer();
+    document.querySelectorAll('.drawer-btn[data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+    });
 
     try {
-      if (tabName === 'bets') await loadBetsTable();
+      if (tabName === 'dashboard') await refreshCrmWorkspace();
+      else if (tabName === 'add-payment') await loadPayments();
       else if (tabName === 'exposure') await loadExposure();
-      else if (tabName === 'users') await renderUsersWalletAndLedger();
-      else if (tabName === 'rates') await loadPannaChart();
-      else if (tabName === 'security') await loadAuditLog();
+      else if (tabName === 'users') await renderUsersAndStaff();
+      else if (tabName === 'rates') await loadAuditAndChart();
     } catch (err) {
       toast(err.message, 'error');
     }
   }
 
-  function renderResultPreview(preview) {
-    const box = document.getElementById('result-preview-box');
-    clearEl(box);
-    box.classList.remove('hidden');
-
-    const { candidateResult, simulation } = preview;
-    box.appendChild(
-      el('div', {}, [
-        el('strong', { textContent: `Result Preview: ${candidateResult.display}` }),
-        el('div', {
-          className: 'muted',
-          textContent: `Bets Checked: ${simulation.totalChecked} | Winners: ${simulation.winningCount} | Collection: ${fmtMoney(simulation.totalCollection)} | Payout: ${fmtMoney(simulation.totalPayout)}`,
-        }),
-        el('div', {
-          className: simulation.netHouseProfit >= 0 ? 'text-blue' : 'text-red',
-          textContent: `Projected Net House P/L: ${fmtMoney(simulation.netHouseProfit)}`,
-        }),
-      ])
-    );
-
-    if (simulation.winners.length > 0) {
-      const list = el('ul', { style: 'margin: 6px 0 0 18px; padding: 0;' });
-      for (const w of simulation.winners.slice(0, 10)) {
-        list.appendChild(
-          el('li', { textContent: `${w.userName}: ${w.gameType} (${w.number}) Stake ${fmtMoney(w.amount)} × ${w.rate} = ${fmtMoney(w.payout)}` })
-        );
-      }
-      box.appendChild(list);
+  function updateExpandPreview() {
+    const box = document.getElementById('crm-expand-preview');
+    const num = document.getElementById('crm-number').value.trim();
+    const amt = Number(document.getElementById('crm-amount').value || 0);
+    if (!num && state.activeMode !== 'RUNNING_PAN') {
+      box.classList.add('hidden');
+      return;
     }
+    const modeLabel = state.activeMode.replace('_', ' ');
+    const filterTxt = state.pannaFilter ? ` [${state.pannaFilter}]` : '';
+    box.classList.remove('hidden');
+    box.textContent = amt > 0
+      ? `Mode: ${modeLabel}${filterTxt} | Input: "${num || 'ALL'}" @ ${fmtMoney(amt)} per number`
+      : `Mode: ${modeLabel}${filterTxt} | Enter Amount and click SUBMIT`;
   }
 
   function startRealtimeSync() {
@@ -735,18 +808,31 @@
         const sync = await res.json();
         if (Number(sync.syncVersion) !== Number(state.syncVersion)) {
           await refreshAllData();
-          if (state.currentTab === 'bets') await loadBetsTable();
-          else if (state.currentTab === 'exposure') await loadExposure();
-          else if (state.currentTab === 'security') await loadAuditLog();
         }
       } catch { /* ignore */ }
     }, 3000);
   }
 
   function bindEvents() {
+    document.getElementById('crm-date').value = todayStr();
+    document.getElementById('pay-date').value = todayStr();
+
+    document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
+    document.getElementById('menu-close-btn').addEventListener('click', closeDrawer);
+    document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+
+    document.querySelectorAll('.drawer-btn[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
     document.getElementById('fill-demo-btn').addEventListener('click', () => {
       document.getElementById('login-username').value = 'admin';
       document.getElementById('login-password').value = 'Admin@123';
+    });
+
+    document.getElementById('fill-subuser-btn').addEventListener('click', () => {
+      document.getElementById('login-username').value = 'sidhu';
+      document.getElementById('login-password').value = 'Sidhu@123';
     });
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -764,10 +850,8 @@
         state.csrfToken = res.csrfToken;
         showApp();
         await refreshAllData();
-        toast('Signed in to Admin Control.');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+        toast(`Welcome ${res.user.displayName}!`);
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('logout-btn').addEventListener('click', async () => {
@@ -778,59 +862,132 @@
       toast('Logged out.', 'info');
     });
 
-    document.getElementById('reset-demo-btn').addEventListener('click', async () => {
-      if (!window.confirm('Reset all markets, bets, players, and ledger back to initial demo data?')) return;
-      try {
-        await api('/api/demo/reset', { method: 'POST' });
-        await refreshAllData();
-        if (state.currentTab === 'bets') await loadBetsTable();
-        if (state.currentTab === 'exposure') await loadExposure();
-        toast('Demo data reset successfully.');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+    // CRM Context lookup
+    document.getElementById('crm-agent-code').addEventListener('input', () => {
+      syncAgentCodeInputs();
+      refreshCrmWorkspace().catch(() => {});
+    });
+    document.getElementById('crm-market').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
+    document.getElementById('crm-date').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
+    document.getElementById('crm-msg-no').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
+    document.getElementById('crm-grouped-toggle').addEventListener('change', renderCrmCards);
+
+    document.getElementById('pay-agent-code').addEventListener('input', syncAgentCodeInputs);
+
+    // 13 Mode Radio Pills
+    document.querySelectorAll('.mode-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        state.activeMode = pill.dataset.mode;
+        document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p === pill));
+        const radio = pill.querySelector('input[type="radio"]');
+        if (radio) radio.checked = true;
+        updateExpandPreview();
+      });
     });
 
-    document.querySelectorAll('.nav-btn').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    // SP / DP / TP Sub-pills
+    document.querySelectorAll('.sub-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pf = btn.dataset.pfilter;
+        state.pannaFilter = state.pannaFilter === pf ? '' : pf;
+        document.querySelectorAll('.sub-pill').forEach((b) => b.classList.toggle('active', b.dataset.pfilter === state.pannaFilter));
+        updateExpandPreview();
+      });
     });
 
-    document.getElementById('refresh-dashboard-btn').addEventListener('click', async () => {
-      await refreshAllData();
-      toast('Synced with database.');
+    document.getElementById('crm-clear-num-btn').addEventListener('click', () => {
+      document.getElementById('crm-number').value = '';
+      updateExpandPreview();
     });
 
-    document.getElementById('global-config-form').addEventListener('submit', async (e) => {
+    document.getElementById('crm-number').addEventListener('input', updateExpandPreview);
+    document.getElementById('crm-amount').addEventListener('input', updateExpandPreview);
+
+    document.getElementById('crm-entry-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/config', {
-          method: 'PUT',
+        const agentCode = document.getElementById('crm-agent-code').value.trim();
+        const agent = lookupAgentByCode(agentCode);
+        const msgSel = document.getElementById('crm-msg-no').value;
+        const panSession = state.activeMode === 'CLOSE_PAN' || state.activeMode === 'CLOSE' ? 'CLOSE' : 'OPEN';
+
+        const res = await api('/api/crm/cards', {
+          method: 'POST',
           body: {
-            notice: document.getElementById('cfg-notice').value,
-            minBet: Number(document.getElementById('cfg-min-bet').value),
-            maxBet: Number(document.getElementById('cfg-max-bet').value),
-            allowRegistration: document.getElementById('cfg-reg').value === 'true',
-            maintenanceMode: document.getElementById('cfg-maint').value === 'true',
+            marketId: document.getElementById('crm-market').value,
+            userId: agent ? agent.id : '',
+            agentCode,
+            entryDate: document.getElementById('crm-date').value || todayStr(),
+            msgNo: msgSel === 'ALL' ? 'Null' : msgSel,
+            mode: state.activeMode,
+            numberInput: document.getElementById('crm-number').value.trim(),
+            amount: Number(document.getElementById('crm-amount').value),
+            pannaFilter: state.pannaFilter,
+            panSession,
           },
         });
-        toast('Global controls & notice updated live for all users!');
+        document.getElementById('crm-number').value = '';
+        document.getElementById('crm-amount').value = '';
+        updateExpandPreview();
+        toast(`Added ${res.card.entryMode} (${res.card.itemCount} no.) · Total ${fmtMoney(res.card.totalAmount)}`);
         await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('crm-save-msg-btn').addEventListener('click', async () => {
+      try {
+        const agent = lookupAgentByCode(document.getElementById('crm-agent-code').value);
+        const res = await api('/api/crm/save-msg', {
+          method: 'POST',
+          body: {
+            marketId: document.getElementById('crm-market').value,
+            userId: agent ? agent.id : '',
+            entryDate: document.getElementById('crm-date').value || todayStr(),
+          },
+        });
+        toast(`Saved ${res.updatedCount} card(s) under ${res.msgNo}`);
+        await refreshCrmWorkspace();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // ADD PAYMENT (/entry-payment)
+    document.getElementById('add-payment-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/payments', {
+          method: 'POST',
+          body: {
+            agentIdOrCode: document.getElementById('pay-agent-code').value.trim(),
+            entryDate: document.getElementById('pay-date').value,
+            marketId: document.getElementById('pay-market').value,
+            paymentMedium: document.getElementById('pay-medium').value,
+            transactionHead: document.getElementById('pay-head').value,
+            transactionType: document.getElementById('pay-tx-type').value,
+            amount: Number(document.getElementById('pay-amount').value),
+            note: document.getElementById('pay-note').value,
+          },
+        });
+        document.getElementById('pay-amount').value = '';
+        document.getElementById('pay-note').value = '';
+        toast(`Payment ${res.payment.transactionType} ${fmtMoney(res.payment.amount)} saved! Balance: ${fmtMoney(res.user.balance)}`);
+        await refreshAllData();
+        await loadPayments();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // DAILY RESULT
+    document.getElementById('refresh-dashboard-btn').addEventListener('click', async () => {
+      await refreshAllData();
+      toast('Synced.');
     });
 
     document.getElementById('res-panna').addEventListener('input', (e) => {
-      const val = e.target.value.trim();
-      const helper = document.getElementById('res-panna-helper');
-      const info = analyzeThreeDigits(val);
-      if (!info) {
-        helper.textContent = 'Enter 3 digits to auto-calculate Ank & Panna type.';
-        return;
-      }
-      helper.textContent = info.isCanonical
-        ? `Valid ${info.type} Panna | Ank = ${info.ank}`
-        : `Non-canonical order! Matka sorted Panna is ${info.canonical} (${info.type}, Ank = ${info.ank})`;
+      const info = analyzeThreeDigits(e.target.value.trim());
+      document.getElementById('res-panna-helper').textContent = !info
+        ? 'Enter 3 digits to auto-calculate Ank & Panna type.'
+        : info.isCanonical
+          ? `Valid ${info.type} Panna | Ank = ${info.ank}`
+          : `Sorted Canonical Panna is ${info.canonical} (${info.type}, Ank = ${info.ank})`;
     });
 
     document.getElementById('preview-result-btn').addEventListener('click', async () => {
@@ -843,10 +1000,16 @@
             panna: document.getElementById('res-panna').value.trim(),
           },
         });
-        renderResultPreview(preview);
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+        const box = document.getElementById('result-preview-box');
+        clearEl(box);
+        box.classList.remove('hidden');
+        const { candidateResult, simulation } = preview;
+        box.appendChild(el('div', {}, [
+          el('strong', { textContent: `Result Preview: ${candidateResult.display}` }),
+          el('div', { className: 'muted', textContent: `Checked: ${simulation.totalChecked} | Winners: ${simulation.winningCount} | Payout: ${fmtMoney(simulation.totalPayout)}` }),
+          el('div', { className: simulation.netHouseProfit >= 0 ? 'text-blue' : 'text-red', textContent: `Projected Net P/L: ${fmtMoney(simulation.netHouseProfit)}` }),
+        ]));
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('result-form').addEventListener('submit', async (e) => {
@@ -854,19 +1017,14 @@
       const marketId = document.getElementById('res-market').value;
       const session = document.getElementById('res-session').value;
       const panna = document.getElementById('res-panna').value.trim();
-      if (!window.confirm(`Declare ${session} Panna ${panna} and settle all user bets?`)) return;
+      if (!window.confirm(`Declare ${session} Panna ${panna} and settle all bets?`)) return;
       try {
-        const res = await api('/api/results/declare', {
-          method: 'POST',
-          body: { marketId, session, panna },
-        });
+        const res = await api('/api/results/declare', { method: 'POST', body: { marketId, session, panna } });
         toast(`Settled ${res.result.display} | Net P/L: ${fmtMoney(res.settlement.netHouseProfit)}`);
         document.getElementById('result-preview-box').classList.add('hidden');
         document.getElementById('res-panna').value = '';
         await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('create-market-form').addEventListener('submit', async (e) => {
@@ -883,96 +1041,30 @@
         document.getElementById('mkt-name').value = '';
         toast('Market created.');
         await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
 
-    function updateBetHint() {
-      const type = document.getElementById('bet-type').value;
-      const sessionSel = document.getElementById('bet-session');
-      if (type === 'JODI' || type === 'HALF_SANGAM' || type === 'FULL_SANGAM') sessionSel.value = 'FULL';
-      else if (sessionSel.value === 'FULL') sessionSel.value = 'OPEN';
-      const amt = Number(document.getElementById('bet-amount').value || 0);
-      const rate = Number(state.rates[type] || 0);
-      document.getElementById('bet-calc-hint').textContent = amt > 0
-        ? `Rate: ${rate}x | Potential Win Payout: ${fmtMoney(amt * rate)}`
-        : `Rate for ${type}: ${rate}x`;
-    }
-
-    document.getElementById('bet-type').addEventListener('change', updateBetHint);
-    document.getElementById('bet-amount').addEventListener('input', updateBetHint);
-
-    document.getElementById('single-bet-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        const res = await api('/api/bets', {
-          method: 'POST',
-          body: {
-            marketId: document.getElementById('bet-market').value,
-            userId: document.getElementById('bet-user').value,
-            gameType: document.getElementById('bet-type').value,
-            session: document.getElementById('bet-session').value,
-            number: document.getElementById('bet-number').value.trim(),
-            amount: Number(document.getElementById('bet-amount').value),
-          },
-        });
-        toast(`Bet placed (${fmtMoney(res.totalStake)}).`);
-        document.getElementById('bet-number').value = '';
-        await refreshAllData();
-        await loadBetsTable();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-
-    document.getElementById('bulk-preview-btn').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/bets/parse-bulk', {
-          method: 'POST',
-          body: {
-            text: document.getElementById('bulk-text').value,
-            defaultSession: document.getElementById('bulk-session').value,
-          },
-        });
-        const box = document.getElementById('bulk-preview-box');
-        box.classList.remove('hidden');
-        box.textContent = `Parsed ${res.items.length} valid bet(s) | Total: ${fmtMoney(res.totalStake)} — ${res.items.map((i) => `${i.gameType}(${i.number})=${i.amount}`).join(', ')}`;
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-
-    document.getElementById('bulk-bet-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        const parsed = await api('/api/bets/parse-bulk', {
-          method: 'POST',
-          body: {
-            text: document.getElementById('bulk-text').value,
-            defaultSession: document.getElementById('bulk-session').value,
-          },
-        });
-        const res = await api('/api/bets', {
-          method: 'POST',
-          body: {
-            marketId: document.getElementById('bulk-market').value,
-            userId: document.getElementById('bulk-user').value,
-            items: parsed.items,
-          },
-        });
-        toast(`Placed ${res.createdBets.length} bulk bets (${fmtMoney(res.totalStake)}).`);
-        document.getElementById('bulk-text').value = '';
-        document.getElementById('bulk-preview-box').classList.add('hidden');
-        await refreshAllData();
-        await loadBetsTable();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-
-    document.getElementById('filter-bets-btn').addEventListener('click', loadBetsTable);
     document.getElementById('calc-exposure-btn').addEventListener('click', loadExposure);
+
+    document.getElementById('create-staff-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/staff', {
+          method: 'POST',
+          body: {
+            username: document.getElementById('stf-username').value,
+            displayName: document.getElementById('stf-display').value,
+            password: document.getElementById('stf-pass').value,
+            role: 'SUBUSER',
+            canDeclareResult: document.getElementById('stf-declare').value === 'true',
+          },
+        });
+        document.getElementById('stf-username').value = '';
+        document.getElementById('stf-display').value = '';
+        toast('Sub-User created.');
+        await renderUsersAndStaff();
+      } catch (err) { toast(err.message, 'error'); }
+    });
 
     document.getElementById('create-user-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -980,6 +1072,7 @@
         await api('/api/users', {
           method: 'POST',
           body: {
+            agentCode: document.getElementById('usr-code').value.trim(),
             name: document.getElementById('usr-name').value,
             phone: document.getElementById('usr-phone').value,
             password: document.getElementById('usr-pass').value,
@@ -989,34 +1082,12 @@
             maxBet: Number(document.getElementById('usr-max-bet').value || 50000),
           },
         });
+        document.getElementById('usr-code').value = '';
         document.getElementById('usr-name').value = '';
         document.getElementById('usr-phone').value = '';
-        toast('Account created.');
+        toast('Agent / Player created.');
         await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-
-    document.getElementById('wallet-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        await api('/api/users/wallet', {
-          method: 'POST',
-          body: {
-            userId: document.getElementById('wal-user').value,
-            action: document.getElementById('wal-action').value,
-            amount: Number(document.getElementById('wal-amount').value),
-            note: document.getElementById('wal-note').value,
-          },
-        });
-        document.getElementById('wal-amount').value = '';
-        document.getElementById('wal-note').value = '';
-        toast('Wallet updated.');
-        await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('rates-form').addEventListener('submit', async (e) => {
@@ -1029,20 +1100,7 @@
         await api('/api/rates', { method: 'PUT', body: { rates } });
         toast('Payout rates saved.');
         await refreshAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-
-    document.getElementById('panna-calc-input').addEventListener('input', (e) => {
-      const val = e.target.value.trim();
-      const out = document.getElementById('panna-calc-output');
-      const info = analyzeThreeDigits(val);
-      if (!info) {
-        out.textContent = 'Enter exactly 3 digits (0-9) to compute Canonical Panna, Type, and Ank.';
-        return;
-      }
-      out.textContent = `Input: ${info.input} → Canonical Panna: ${info.canonical} (${info.isCanonical ? 'Already Canonical' : 'Reordered 1..9,0'}) | Type: ${info.type} | Ank: ${info.ank}`;
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('change-password-form').addEventListener('submit', async (e) => {
@@ -1059,10 +1117,16 @@
         document.getElementById('sec-cur-pass').value = '';
         document.getElementById('sec-new-pass').value = '';
         toast(res.message || 'Password updated.');
-        await loadAuditLog();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('reset-demo-btn').addEventListener('click', async () => {
+      if (!window.confirm('Reset all demo data?')) return;
+      try {
+        await api('/api/demo/reset', { method: 'POST' });
+        await refreshAllData();
+        toast('Demo data reset.');
+      } catch (err) { toast(err.message, 'error'); }
     });
   }
 
