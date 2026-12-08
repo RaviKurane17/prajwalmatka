@@ -464,6 +464,19 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
 
     const subAfterBlock = await fetch(`${baseUrl}/api/dashboard`, { headers: { Cookie: subCookie } });
     assert.equal(subAfterBlock.status, 401);
+
+    // 10. Simulate Vercel rewrite (/api/index.js?__path=/api/health and /api/index.js?__path=/api/agents/lookup&code=098)
+    const vHealth = await fetch(`${baseUrl}/api/index.js?__path=/api/health`);
+    assert.equal(vHealth.status, 200);
+    const vHealthJson = await vHealth.json();
+    assert.equal(vHealthJson.ok, true);
+
+    const vLookup = await fetch(`${baseUrl}/api/index.js?__path=/api/agents/lookup&code=098`, {
+      headers: { Cookie: admCookie },
+    });
+    assert.equal(vLookup.status, 200);
+    const vLookupJson = await vLookup.json();
+    assert.equal(vLookupJson.agent.name, 'mahesh ramnaik');
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
