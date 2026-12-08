@@ -169,14 +169,28 @@ test('Security hashing, stateless HMAC token verification & tampering check, and
   assert.equal(limiter.checkBlocked('ip:admin').blocked, false);
 });
 
-test('MySQL store & schema file load cleanly with valid pool config builder', () => {
+test('MySQL store & schema file load cleanly with TiDB /sys auto-switch and SSL config', () => {
   const schemaPath = path.join(__dirname, '..', 'sql', 'mysql-schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
   assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS admins'));
   assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS wallet_requests'));
   assert.equal(typeof MySqlDataStore, 'function');
-  const cfg = MySqlDataStore.buildPoolConfigFromEnv();
-  assert.equal(cfg.waitForConnections, true);
+
+  const prevUrl = process.env.MYSQL_URL;
+  try {
+    process.env.MYSQL_URL = 'mysql://testuser.root:p%40ss@gateway01.ap-northeast-1.prod.aws.tidbcloud.com:4000/sys';
+    const cfg = MySqlDataStore.buildPoolConfigFromEnv();
+    assert.equal(cfg.host, 'gateway01.ap-northeast-1.prod.aws.tidbcloud.com');
+    assert.equal(cfg.port, 4000);
+    assert.equal(cfg.user, 'testuser.root');
+    assert.equal(cfg.password, 'p@ss');
+    assert.equal(cfg.database, 'matka_admin');
+    assert.equal(cfg.ssl.minVersion, 'TLSv1.2');
+    assert.equal(cfg.waitForConnections, true);
+  } finally {
+    if (prevUrl === undefined) delete process.env.MYSQL_URL;
+    else process.env.MYSQL_URL = prevUrl;
+  }
 });
 
 test('End-to-end Admin & Player Real-Time Flow: login, player bet, wallet approval, block user, result & rollback', async () => {

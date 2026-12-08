@@ -1,8 +1,7 @@
 {
   "name": "matka-admin-system",
   "version": "1.0.0",
-  "description": "Online Matka Admin Management System Demo with accurate calculation engine and security controls",
-  "main": "server.js",
+  "description": "Online Matka CRM & Admin Management System with TiDB/MySQL and Vercel support",
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js"
