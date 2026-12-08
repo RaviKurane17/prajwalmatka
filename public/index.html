@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matka Live — Player Portal</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast-box" class="toast-box" aria-live="polite"></div>
+
+  <!-- PUBLIC / PLAYER LOGIN VIEW -->
+  <div id="player-login-view">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-pill">MATKA LIVE</span>
+        <span class="topbar-subtitle">Real-Time Online Matka Portal</span>
+      </div>
+      <div class="topbar-right">
+        <span id="public-db-badge" class="user-pill">Connecting...</span>
+        <a href="/admin" class="portal-link">Admin Panel →</a>
+      </div>
+    </header>
+
+    <div class="landing-shell">
+      <div id="public-notice-bar" class="notice-bar hidden"></div>
+
+      <div class="landing-grid">
+        <div class="card">
+          <div class="card-head">
+            <h3>Live Matka Market Results</h3>
+            <span class="badge badge-blue"><span class="live-dot"></span>Auto-Sync 3s</span>
+          </div>
+          <div id="public-markets-grid" class="market-grid"></div>
+        </div>
+
+        <div class="login-card" style="max-width:100%;">
+          <div class="auth-tabs">
+            <button type="button" id="tab-signin-btn" class="auth-tab active">Player Login</button>
+            <button type="button" id="tab-signup-btn" class="auth-tab">Register</button>
+          </div>
+
+          <form id="player-login-form" class="form-stack" autocomplete="off">
+            <div class="field">
+              <label for="pl-login-phone">Mobile Number</label>
+              <input id="pl-login-phone" type="text" maxlength="15" required placeholder="9876543210" />
+            </div>
+            <div class="field">
+              <label for="pl-login-pass">Password</label>
+              <input id="pl-login-pass" type="password" required placeholder="Enter password" />
+            </div>
+            <button type="submit" class="btn btn-blue btn-block">Sign In &amp; Play</button>
+          </form>
+
+          <form id="player-register-form" class="form-stack hidden" autocomplete="off">
+            <div class="field">
+              <label for="pl-reg-name">Full Name</label>
+              <input id="pl-reg-name" type="text" required placeholder="Your full name" />
+            </div>
+            <div class="field">
+              <label for="pl-reg-phone">Mobile Number</label>
+              <input id="pl-reg-phone" type="text" maxlength="15" required placeholder="10-digit mobile" />
+            </div>
+            <div class="field">
+              <label for="pl-reg-pass">Password (min 6 chars)</label>
+              <input id="pl-reg-pass" type="password" minlength="6" required placeholder="Create password" />
+            </div>
+            <button type="submit" class="btn btn-blue btn-block">Create Player Account</button>
+          </form>
+
+          <div class="demo-credentials">
+            <div class="demo-creds-row">
+              <span><strong>Demo Player:</strong> <code>9876543210</code> / <code>Player@123</code></span>
+              <button type="button" id="fill-player-demo-btn" class="btn btn-yellow btn-sm">Fill Demo</button>
+            </div>
+            <p class="security-note">Controlled in real time by the Admin Panel (/admin).</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGGED-IN PLAYER APP -->
+  <div id="player-app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-pill">MATKA LIVE</span>
+        <span class="topbar-subtitle"><span class="live-dot"></span>Live Real-Time Sync</span>
+      </div>
+      <div class="topbar-right">
+        <span id="player-wallet-pill" class="user-pill">Balance: ₹0</span>
+        <span id="player-name-pill" class="user-pill">Player</span>
+        <a href="/admin" class="portal-link">Admin Panel</a>
+        <button type="button" id="player-logout-btn" class="btn btn-red btn-sm">Logout</button>
+      </div>
+    </header>
+
+    <div class="layout-body">
+      <nav class="sidebar" aria-label="Player Navigation">
+        <button class="nav-btn active" data-tab="play">Live Markets &amp; Play</button>
+        <button class="nav-btn" data-tab="mybids">My Bids &amp; Results</button>
+        <button class="nav-btn" data-tab="wallet">Wallet &amp; Requests</button>
+        <button class="nav-btn" data-tab="rates">Rates &amp; Panna Chart</button>
+      </nav>
+
+      <main class="main-content">
+        <div id="player-notice-bar" class="notice-bar hidden"></div>
+
+        <!-- PLAY TAB -->
+        <section id="tab-play" class="tab-panel active">
+          <div class="section-head">
+            <h2>Live Markets &amp; Play Matka</h2>
+            <button type="button" id="player-refresh-btn" class="btn btn-blue btn-sm">Refresh</button>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h3>Place Live Bet</h3>
+                <span id="player-limits-badge" class="badge badge-yellow">Min ₹10</span>
+              </div>
+              <form id="player-bet-form" class="form-stack">
+                <div class="field">
+                  <label for="pb-market">Select Market</label>
+                  <select id="pb-market" required></select>
+                </div>
+                <div class="two-col-tight">
+                  <div class="field">
+                    <label for="pb-type">Game Type</label>
+                    <select id="pb-type">
+                      <option value="SINGLE">Single Ank (0-9)</option>
+                      <option value="JODI">Jodi (00-99)</option>
+                      <option value="SP">Single Panna (SP)</option>
+                      <option value="DP">Double Panna (DP)</option>
+                      <option value="TP">Triple Panna (TP)</option>
+                      <option value="HALF_SANGAM">Half Sangam (128-4)</option>
+                      <option value="FULL_SANGAM">Full Sangam (128-257)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="pb-session">Session</label>
+                    <select id="pb-session">
+                      <option value="OPEN">OPEN</option>
+                      <option value="CLOSE">CLOSE</option>
+                      <option value="FULL">FULL (Jodi/Sangam)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="two-col-tight">
+                  <div class="field">
+                    <label for="pb-number">Number / Panna</label>
+                    <input id="pb-number" type="text" placeholder="e.g. 4 or 128" required />
+                  </div>
+                  <div class="field">
+                    <label for="pb-amount">Amount (₹)</label>
+                    <input id="pb-amount" type="number" min="1" step="1" placeholder="100" required />
+                  </div>
+                </div>
+                <div id="pb-hint" class="helper-strip">Enter number &amp; stake to calculate winning return.</div>
+                <button type="submit" class="btn btn-blue">Submit Live Bet</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Live Markets Board</h3>
+                <span class="badge badge-blue">Format: Open - Jodi - Close</span>
+              </div>
+              <div id="player-markets-grid" class="market-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MY BIDS TAB -->
+        <section id="tab-mybids" class="tab-panel">
+          <div class="section-head">
+            <h2>My Bids &amp; Live Settlement Status</h2>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Market</th>
+                    <th>Game</th>
+                    <th>Session</th>
+                    <th>Number</th>
+                    <th>Stake</th>
+                    <th>Rate</th>
+                    <th>Status</th>
+                    <th>Payout</th>
+                  </tr>
+                </thead>
+                <tbody id="player-bids-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- WALLET & REQUESTS TAB -->
+        <section id="tab-wallet" class="tab-panel">
+          <div class="section-head">
+            <h2>Wallet, Deposit &amp; Withdraw Requests</h2>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h3>Request Deposit / Withdraw</h3>
+                <span class="badge badge-yellow">Approved by Admin</span>
+              </div>
+              <form id="player-wreq-form" class="form-stack">
+                <div class="two-col-tight">
+                  <div class="field">
+                    <label for="pw-type">Request Type</label>
+                    <select id="pw-type">
+                      <option value="DEPOSIT">DEPOSIT (Add Points)</option>
+                      <option value="WITHDRAW">WITHDRAW (Cash Out)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="pw-amount">Amount (₹)</label>
+                    <input id="pw-amount" type="number" min="10" step="1" required placeholder="1000" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="pw-ref">UTR / UPI ID / Payment Reference</label>
+                  <input id="pw-ref" type="text" required placeholder="e.g. UPI-UTR-987654321" />
+                </div>
+                <button type="submit" class="btn btn-blue">Submit Request to Admin</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>My Wallet Requests</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Type</th>
+                      <th>Amount</th>
+                      <th>Reference</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="player-wreq-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>My Passbook Ledger</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Type</th>
+                    <th>Amount</th>
+                    <th>Balance After</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody id="player-ledger-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- RATES & PANNA CHART TAB -->
+        <section id="tab-rates" class="tab-panel">
+          <div class="section-head">
+            <h2>Live Payout Rates &amp; 220 Panna Chart</h2>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Current Game Rates</h3>
+            </div>
+            <div id="player-rates-grid" class="kpi-grid"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Complete 220 Matka Panna Chart</h3>
+            </div>
+            <div id="player-panna-grid" class="panna-chart-grid"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/player.js"></script>
+</body>
+</html>

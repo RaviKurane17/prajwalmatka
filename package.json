@@ -1,0 +1,16 @@
+{
+  "name": "matka-admin-system",
+  "version": "1.0.0",
+  "description": "Online Matka Admin Management System Demo with accurate calculation engine and security controls",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.5"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
