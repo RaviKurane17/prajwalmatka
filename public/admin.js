@@ -300,12 +300,25 @@
       return;
     }
 
+    function formatCompactCardText(c) {
+      const raw = String(c.displayNumbers || '');
+      const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+      if (parts.length > 6) {
+        if (c.entryMode === 'RUNNINGPAN') {
+          return `${parts[0]} - ${parts[parts.length - 1]}`;
+        }
+        return `${parts.slice(0, 4).join(', ')}... (${parts.length})`;
+      }
+      return raw;
+    }
+
     for (const c of cards) {
       const hdrCls = getCardHeaderClass(c.entryMode, c.session);
+      const compactText = formatCompactCardText(c);
       const cardNode = el('div', { className: 'crm-ticket-card' }, [
         el('div', { className: `crm-card-head ${hdrCls}`, textContent: c.entryMode }),
-        el('div', { className: 'crm-card-body' }, [
-          el('div', { className: 'crm-card-nums', textContent: c.displayNumbers }),
+        el('div', { className: 'crm-card-body', title: c.displayNumbers }, [
+          el('div', { className: 'crm-card-nums', textContent: compactText }),
           el('div', { className: 'crm-card-amt', textContent: fmtMoney(c.amountPerNumber) }),
         ]),
         el('div', { className: 'crm-card-actions' }, [
@@ -315,9 +328,21 @@
             title: 'Repeat / Copy to Input',
             textContent: '♻',
             onClick: () => {
-              document.getElementById('crm-number').value = c.displayNumbers;
+              const rangeMatch = compactText.match(/^([0-9]{3})\s*-\s*([0-9]{3})$/);
+              if (c.entryMode === 'RUNNINGPAN' && rangeMatch) {
+                state.activeMode = 'RUNNING_PAN';
+                document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p.dataset.mode === 'RUNNING_PAN'));
+                const rInput = document.querySelector('.mode-pill[data-mode="RUNNING_PAN"] input');
+                if (rInput) rInput.checked = true;
+                syncModeUi();
+                document.getElementById('crm-number').value = rangeMatch[1];
+                document.getElementById('crm-number-2').value = rangeMatch[2];
+              } else {
+                document.getElementById('crm-number').value = c.displayNumbers;
+              }
               document.getElementById('crm-amount').value = String(c.amountPerNumber);
-              toast(`Copied ${c.entryMode} (${c.displayNumbers}) to entry bar.`, 'info');
+              updateExpandPreview();
+              toast(`Copied ${c.entryMode} (${compactText}) to entry bar.`, 'info');
             },
           }),
           el('button', {

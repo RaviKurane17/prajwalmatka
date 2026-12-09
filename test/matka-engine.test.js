@@ -343,6 +343,10 @@ test('CRM 13 Entry Modes expand accurately (Chokada, Cycle, Cut, Running, Beriz,
 
   const ulta = engine.expandCrmEntry({ mode: 'ULTA_PAN', numberInput: '942', amount: 30, panSession: 'OPEN' });
   assert.equal(ulta.items[0].number, '249');
+
+  const runRange = engine.expandCrmEntry({ mode: 'RUNNING_PAN', numberInput: '123', secondNumberInput: '127', amount: 10, panSession: 'OPEN' });
+  assert.equal(runRange.displayLabel, '123 - 127');
+  assert.equal(runRange.items.length, 5);
 });
 
 test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/SaveMsg, Add Payment, & Staff Block', async () => {
