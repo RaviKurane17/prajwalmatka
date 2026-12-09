@@ -505,6 +505,30 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
       body: JSON.stringify({ agentCode: '098', marketId: 'mkt_mumbai', entryDate: today }),
     });
     assert.equal(dupLedRes.status, 400);
+
+    // 12. Add Date-wise Result (***/***(**)) on ADD RESULT page -> reflects in DAILY RESULT
+    const saveRes = await fetch(`${baseUrl}/api/market-results`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_time', resultDate: '2026-12-05', openPanna: '170', closePanna: '589' }),
+    });
+    assert.equal(saveRes.status, 200);
+    const saveJson = await saveRes.json();
+    assert.equal(saveJson.display, '170/589(82)');
+
+    const drHistRes = await fetch(`${baseUrl}/api/daily-result?agentCode=098&marketId=mkt_time&date=2026-12-05`, {
+      headers: { Cookie: admCookie },
+    });
+    assert.equal(drHistRes.status, 200);
+    const drHistJson = await drHistRes.json();
+    assert.equal(drHistJson.report.headerText, 'MAHESH RAMNAIK - TIME BAZAR - 170/589(82) - DATE: 2026-12-05');
+
+    const delDateRes = await fetch(`${baseUrl}/api/market-results/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_time', resultDate: '2026-12-05' }),
+    });
+    assert.equal(delDateRes.status, 200);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

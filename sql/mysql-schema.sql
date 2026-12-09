@@ -33,6 +33,21 @@ CREATE TABLE IF NOT EXISTS markets (
   updated_at VARCHAR(40) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS market_results (
+  id VARCHAR(40) PRIMARY KEY,
+  market_id VARCHAR(40) NOT NULL,
+  market_name VARCHAR(80) NOT NULL,
+  result_date VARCHAR(20) NOT NULL,
+  open_panna VARCHAR(3) NULL,
+  open_ank VARCHAR(1) NULL,
+  close_panna VARCHAR(3) NULL,
+  close_ank VARCHAR(1) NULL,
+  jodi VARCHAR(2) NULL,
+  declared_by VARCHAR(60) NOT NULL,
+  updated_at VARCHAR(40) NOT NULL,
+  UNIQUE KEY uniq_mkt_date (market_id, result_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(40) PRIMARY KEY,
   agent_code VARCHAR(20) NULL UNIQUE,

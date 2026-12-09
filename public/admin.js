@@ -387,9 +387,86 @@
     await refreshCrmWorkspace();
 
     if (state.currentTab === 'add-payment') await loadPayments();
+    else if (state.currentTab === 'markets') await loadDateResults();
     else if (state.currentTab === 'exposure') await loadExposure();
     else if (state.currentTab === 'users') await renderUsersAndStaff();
     else if (state.currentTab === 'rates') await loadAuditAndChart();
+  }
+
+  async function loadDateResults() {
+    const res = await api('/api/market-results');
+    const tbody = document.getElementById('date-results-table-body');
+    clearEl(tbody);
+    if (!res.results || res.results.length === 0) {
+      tbody.appendChild(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: 'No results added yet.' })));
+      return;
+    }
+    for (const r of res.results) {
+      const display = `${r.openPanna || '***'}/${r.closePanna || '***'}(${r.jodi || (r.openAnk ? `${r.openAnk}*` : '**')})`;
+      const btns = el('div', { className: 'btn-row' }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn-blue btn-sm',
+          textContent: 'Edit',
+          onClick: () => {
+            document.getElementById('res-market').value = r.marketId;
+            document.getElementById('res-date').value = r.resultDate;
+            document.getElementById('res-open-panna').value = r.openPanna || '';
+            document.getElementById('res-close-panna').value = r.closePanna || '';
+            updateResultFormatPreview();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn-red btn-sm',
+          textContent: 'Delete',
+          onClick: async () => {
+            if (!window.confirm(`Delete ${r.marketName} (${r.resultDate}) result ${display} and revert settled bets?`)) return;
+            try {
+              const del = await api('/api/market-results/delete', {
+                method: 'POST',
+                body: { marketId: r.marketId, resultDate: r.resultDate },
+              });
+              toast(`Deleted ${display}. Reverted ${del.reversedCount} bets.`);
+              await refreshAllData();
+              await loadDateResults();
+            } catch (err) { toast(err.message, 'error'); }
+          },
+        }),
+      ]);
+      tbody.appendChild(el('tr', {}, [
+        el('td', { textContent: r.resultDate }),
+        el('td', { textContent: r.marketName }),
+        el('td', {}, el('code', { textContent: display })),
+        el('td', { textContent: r.openAnk || '-' }),
+        el('td', { textContent: r.closeAnk || '-' }),
+        el('td', { textContent: r.jodi || '-' }),
+        el('td', { textContent: r.declaredBy }),
+        el('td', {}, btns),
+      ]));
+    }
+  }
+
+  function updateResultFormatPreview() {
+    const op = document.getElementById('res-open-panna').value.trim();
+    const cp = document.getElementById('res-close-panna').value.trim();
+    const helper = document.getElementById('res-panna-helper');
+
+    const opInfo = analyzeThreeDigits(op);
+    const cpInfo = analyzeThreeDigits(cp);
+    if (!opInfo && !cpInfo) {
+      helper.textContent = 'Result Preview: ***/***(**) — Enter 3-digit Open Panna (and optional Close Panna).';
+      return;
+    }
+
+    const opStr = opInfo ? opInfo.canonical : '***';
+    const cpStr = cpInfo ? cpInfo.canonical : '***';
+    const oa = opInfo ? opInfo.ank : '*';
+    const ca = cpInfo ? cpInfo.ank : '*';
+    const warn = (opInfo && !opInfo.isCanonical) || (cpInfo && !cpInfo.isCanonical)
+      ? ' (Will auto-check Matka canonical order 1..9,0)'
+      : '';
+    helper.textContent = `Result Preview: ${opStr}/${cpStr}(${oa}${ca})${warn}`;
   }
 
   function renderMarketsBoard() {
@@ -872,6 +949,7 @@
         }
       }
       else if (tabName === 'add-payment') await loadPayments();
+      else if (tabName === 'markets') await loadDateResults();
       else if (tabName === 'exposure') await loadExposure();
       else if (tabName === 'users') await renderUsersAndStaff();
       else if (tabName === 'rates') await loadAuditAndChart();
@@ -958,6 +1036,7 @@
     document.getElementById('crm-date').value = todayStr();
     document.getElementById('pay-date').value = todayStr();
     document.getElementById('dr-date').value = todayStr();
+    document.getElementById('res-date').value = todayStr();
 
     document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
     document.getElementById('menu-close-btn').addEventListener('click', closeDrawer);
@@ -1163,55 +1242,51 @@
       } catch (err) { toast(err.message, 'error'); }
     });
 
-    // DAILY RESULT
+    // ADD RESULT (***/***(**) by Market & Date)
     document.getElementById('refresh-dashboard-btn').addEventListener('click', async () => {
       await refreshAllData();
       toast('Synced.');
     });
 
-    document.getElementById('res-panna').addEventListener('input', (e) => {
-      const info = analyzeThreeDigits(e.target.value.trim());
-      document.getElementById('res-panna-helper').textContent = !info
-        ? 'Enter 3 digits to auto-calculate Ank & Panna type.'
-        : info.isCanonical
-          ? `Valid ${info.type} Panna | Ank = ${info.ank}`
-          : `Sorted Canonical Panna is ${info.canonical} (${info.type}, Ank = ${info.ank})`;
+    document.getElementById('res-open-panna').addEventListener('input', (e) => {
+      const clean = e.target.value.replace(/\D/g, '').slice(0, 3);
+      if (e.target.value !== clean) e.target.value = clean;
+      updateResultFormatPreview();
+      if (clean.length === 3) {
+        document.getElementById('res-close-panna').focus();
+      }
     });
 
-    document.getElementById('preview-result-btn').addEventListener('click', async () => {
-      try {
-        const preview = await api('/api/results/preview', {
-          method: 'POST',
-          body: {
-            marketId: document.getElementById('res-market').value,
-            session: document.getElementById('res-session').value,
-            panna: document.getElementById('res-panna').value.trim(),
-          },
-        });
-        const box = document.getElementById('result-preview-box');
-        clearEl(box);
-        box.classList.remove('hidden');
-        const { candidateResult, simulation } = preview;
-        box.appendChild(el('div', {}, [
-          el('strong', { textContent: `Result Preview: ${candidateResult.display}` }),
-          el('div', { className: 'muted', textContent: `Checked: ${simulation.totalChecked} | Winners: ${simulation.winningCount} | Payout: ${fmtMoney(simulation.totalPayout)}` }),
-          el('div', { className: simulation.netHouseProfit >= 0 ? 'text-blue' : 'text-red', textContent: `Projected Net P/L: ${fmtMoney(simulation.netHouseProfit)}` }),
-        ]));
-      } catch (err) { toast(err.message, 'error'); }
+    document.getElementById('res-close-panna').addEventListener('input', (e) => {
+      const clean = e.target.value.replace(/\D/g, '').slice(0, 3);
+      if (e.target.value !== clean) e.target.value = clean;
+      updateResultFormatPreview();
+    });
+
+    document.getElementById('res-clear-btn').addEventListener('click', () => {
+      document.getElementById('res-open-panna').value = '';
+      document.getElementById('res-close-panna').value = '';
+      updateResultFormatPreview();
+      document.getElementById('res-open-panna').focus();
     });
 
     document.getElementById('result-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const marketId = document.getElementById('res-market').value;
-      const session = document.getElementById('res-session').value;
-      const panna = document.getElementById('res-panna').value.trim();
-      if (!window.confirm(`Declare ${session} Panna ${panna} and settle all bets?`)) return;
+      const resultDate = document.getElementById('res-date').value || todayStr();
+      const openPanna = document.getElementById('res-open-panna').value.trim();
+      const closePanna = document.getElementById('res-close-panna').value.trim();
       try {
-        const res = await api('/api/results/declare', { method: 'POST', body: { marketId, session, panna } });
-        toast(`Settled ${res.result.display} | Net P/L: ${fmtMoney(res.settlement.netHouseProfit)}`);
-        document.getElementById('result-preview-box').classList.add('hidden');
-        document.getElementById('res-panna').value = '';
+        const res = await api('/api/market-results', {
+          method: 'POST',
+          body: { marketId, resultDate, openPanna, closePanna },
+        });
+        toast(`Saved Result ${res.display} | Settled ${res.settlement.totalChecked} bets (Payout ${fmtMoney(res.settlement.totalPayout)})`);
+        document.getElementById('res-open-panna').value = '';
+        document.getElementById('res-close-panna').value = '';
+        updateResultFormatPreview();
         await refreshAllData();
+        await loadDateResults();
       } catch (err) { toast(err.message, 'error'); }
     });
 
