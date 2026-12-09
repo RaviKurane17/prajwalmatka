@@ -737,6 +737,24 @@ test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and 
     const bulkDelJson = await bulkDelRes.json();
     assert.equal(bulkDelJson.deletedCount, 2);
     assert.equal(bulkDelJson.refunded, 80);
+
+    // Agent Udari / Baki Yene test: 111 rahul starts with 980 and enters 4000 (2,7,0,5 @ 1000) -> -3020
+    const rahulCreate = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentCode: '111', name: 'rahul', phone: '9000000111', type: 'AGENT', commissionPct: 5, initialBalance: 980 }),
+    });
+    assert.equal(rahulCreate.status, 201);
+
+    const udariCardRes = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', agentCode: '111', mode: 'CLOSE', numberInput: '2, 7, 0, 5', amount: 1000 }),
+    });
+    assert.equal(udariCardRes.status, 201);
+    const udariJson = await udariCardRes.json();
+    assert.equal(udariJson.card.totalAmount, 4000);
+    assert.equal(udariJson.userBalance, -3020);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

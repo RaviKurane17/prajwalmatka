@@ -292,6 +292,10 @@
               <label for="dr-date">DATE</label>
               <input id="dr-date" type="date" required />
             </div>
+            <div class="field">
+              <label for="dr-cut-close">CUT CLOSE</label>
+              <input id="dr-cut-close" type="number" min="0" step="1" value="0" placeholder="0" />
+            </div>
             <button type="submit" class="btn btn-green" style="height:38px;">Show</button>
             <button type="button" id="dr-refresh-btn" class="btn btn-blue" style="height:38px;">refresh</button>
           </form>
@@ -1055,6 +1059,16 @@
 
       <form id="user-edit-form" class="form-stack hidden">
         <input type="hidden" id="ue-user-id" />
+        <div class="two-col-tight">
+          <div class="field">
+            <label for="ue-code">Agent Code</label>
+            <input id="ue-code" type="text" placeholder="e.g. 111" />
+          </div>
+          <div class="field">
+            <label for="ue-name">Name</label>
+            <input id="ue-name" type="text" required />
+          </div>
+        </div>
         <div class="two-col-tight">
           <div class="field">
             <label for="ue-min-bet">Min Bet (₹)</label>

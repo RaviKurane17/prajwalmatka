@@ -177,7 +177,9 @@
 
     const crmCode = document.getElementById('crm-agent-code').value;
     const foundCrm = lookupAgentByCode(crmCode);
-    document.getElementById('crm-agent-name').value = foundCrm ? foundCrm.name : '';
+    document.getElementById('crm-agent-name').value = foundCrm
+      ? `${foundCrm.name} (${foundCrm.balance < 0 ? `Udari: ${fmtMoney(foundCrm.balance)}` : `Bal: ${fmtMoney(foundCrm.balance)}`})`
+      : '';
 
     const payCode = document.getElementById('pay-agent-code').value;
     const foundPay = lookupAgentByCode(payCode);
@@ -382,20 +384,33 @@
             textContent: '♻',
             onClick: (ev) => {
               ev.stopPropagation();
+              const modeMap = {
+                OPENPAN: 'OPEN_PAN',
+                CLOSEPAN: 'CLOSE_PAN',
+                RUNNINGPAN: 'RUNNING_PAN',
+                SARALPAN: 'SARAL_PAN',
+                ULTAPAN: 'ULTA_PAN',
+              };
+              const targetMode = modeMap[c.entryMode] || c.entryMode;
+              selectEntryMode(targetMode);
+
               const rangeMatch = compactText.match(/^([0-9]{3})\s*-\s*([0-9]{3})$/);
-              if (c.entryMode === 'RUNNINGPAN' && rangeMatch) {
-                state.activeMode = 'RUNNING_PAN';
-                document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p.dataset.mode === 'RUNNING_PAN'));
-                const rInput = document.querySelector('.mode-pill[data-mode="RUNNING_PAN"] input');
-                if (rInput) rInput.checked = true;
-                syncModeUi();
+              if (targetMode === 'RUNNING_PAN' && rangeMatch) {
                 document.getElementById('crm-number').value = rangeMatch[1];
                 document.getElementById('crm-number-2').value = rangeMatch[2];
+              } else if (targetMode === 'SARAL_PAN' || targetMode === 'ULTA_PAN') {
+                document.getElementById('dual-left-num').value = c.displayNumbers;
+                document.getElementById('dual-left-amt').value = String(c.amountPerNumber);
+              } else if (getAutoBoxLength() > 0) {
+                const nums = String(c.fullNumbers || c.displayNumbers || '').split(/[\s,;]+/).filter(Boolean);
+                state.numberChips = nums;
+                renderNumberChips();
               } else {
                 document.getElementById('crm-number').value = c.displayNumbers;
               }
               document.getElementById('crm-amount').value = String(c.amountPerNumber);
               updateExpandPreview();
+              document.getElementById('crm-amount').focus();
               toast(`Copied ${c.entryMode} (${compactText}) to entry bar.`, 'info');
             },
           }),
@@ -800,6 +815,8 @@
   function openUserEditModal(u) {
     document.getElementById('user-modal-title').textContent = `Controls · ${u.name}`;
     document.getElementById('ue-user-id').value = u.id;
+    document.getElementById('ue-code').value = u.agentCode || '';
+    document.getElementById('ue-name').value = u.name || '';
     document.getElementById('ue-min-bet').value = String(u.minBet);
     document.getElementById('ue-max-bet').value = String(u.maxBet);
     document.getElementById('ue-comm').value = String(u.commissionPct || 0);
@@ -939,7 +956,10 @@
         el('td', { textContent: u.name }),
         el('td', { textContent: u.phone }),
         el('td', { textContent: `${u.type}${u.commissionPct ? ` (${u.commissionPct}%)` : ''}` }),
-        el('td', { className: 'text-blue', textContent: fmtMoney(u.balance) }),
+        el('td', {
+          className: u.balance < 0 ? 'text-red' : 'text-blue',
+          textContent: u.balance < 0 ? `${fmtMoney(u.balance)} (Udari)` : fmtMoney(u.balance),
+        }),
         el('td', { textContent: `${fmtMoney(u.minBet)} - ${fmtMoney(u.maxBet)}` }),
         el('td', {}, el('span', { className: u.blocked ? 'badge badge-red' : 'badge badge-blue', textContent: u.blocked ? 'BLOCKED' : 'ACTIVE' })),
         el('td', {}, ctrl),
@@ -1017,8 +1037,9 @@
     const agentCode = document.getElementById('dr-agent-code').value.trim();
     const marketId = document.getElementById('dr-market').value;
     const entryDate = document.getElementById('dr-date').value || todayStr();
+    const cutClose = Number(document.getElementById('dr-cut-close').value || 0);
 
-    const params = new URLSearchParams({ agentCode, marketId, date: entryDate });
+    const params = new URLSearchParams({ agentCode, marketId, date: entryDate, cutClose: String(cutClose) });
     const res = await api(`/api/daily-result?${params.toString()}`);
     const r = res.report;
 
@@ -1080,7 +1101,7 @@
           try {
             await api('/api/daily-result/add-to-ledger', {
               method: 'POST',
-              body: { agentCode, marketId, entryDate },
+              body: { agentCode, marketId, entryDate, cutClose },
             });
             toast(`Added Daily Result (${fmtDec(r.todayNet)}) to ${res.agent.name}'s Ledger!`);
             await refreshAllData();
@@ -2059,6 +2080,8 @@
       try {
         const payload = {
           userId: document.getElementById('ue-user-id').value,
+          agentCode: document.getElementById('ue-code').value.trim(),
+          name: document.getElementById('ue-name').value.trim(),
           minBet: Number(document.getElementById('ue-min-bet').value),
           maxBet: Number(document.getElementById('ue-max-bet').value),
           commissionPct: Number(document.getElementById('ue-comm').value || 0),
