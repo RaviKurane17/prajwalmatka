@@ -351,21 +351,8 @@
             className: 'icon-btn edit',
             title: 'Edit Numbers / Amount',
             textContent: '✎',
-            onClick: async () => {
-              const nextNums = window.prompt(`Edit numbers for ${c.entryMode}:`, c.displayNumbers);
-              if (nextNums === null) return;
-              const nextAmt = window.prompt(`Edit amount per number (₹):`, String(c.amountPerNumber));
-              if (nextAmt === null) return;
-              try {
-                await api('/api/crm/cards', {
-                  method: 'PUT',
-                  body: { cardId: c.id, numberInput: nextNums, amount: Number(nextAmt) },
-                });
-                toast('Card updated & wallet adjusted.');
-                await refreshAllData();
-              } catch (err) {
-                toast(err.message, 'error');
-              }
+            onClick: () => {
+              openCardEditModal(c);
             },
           }),
           el('button', {
@@ -410,11 +397,15 @@
     syncAgentCodeInputs();
     renderMarketsBoard();
     renderRatesForm();
+    renderConfigForm();
     await refreshCrmWorkspace();
 
     if (state.currentTab === 'add-payment') await loadPayments();
     else if (state.currentTab === 'markets') await loadDateResults();
-    else if (state.currentTab === 'exposure') await loadExposure();
+    else if (state.currentTab === 'exposure') {
+      await loadExposure();
+      await loadLiveBets();
+    }
     else if (state.currentTab === 'users') await renderUsersAndStaff();
     else if (state.currentTab === 'rates') await loadAuditAndChart();
   }
@@ -673,6 +664,88 @@
     }
   }
 
+  async function loadLiveBets() {
+    const marketId = document.getElementById('exp-market').value || '';
+    const status = document.getElementById('bets-filter-status').value || '';
+    const params = new URLSearchParams();
+    if (marketId) params.set('marketId', marketId);
+    if (status) params.set('status', status);
+    const data = await api(`/api/bets?${params.toString()}`);
+    const tbody = document.getElementById('live-bets-body');
+    clearEl(tbody);
+    if (!data.bets || data.bets.length === 0) {
+      tbody.appendChild(el('tr', {}, el('td', { colSpan: 10, className: 'muted', textContent: 'No bets found.' })));
+      return;
+    }
+    for (const b of data.bets.slice(0, 100)) {
+      const badgeCls = b.status === 'WON' ? 'badge-blue'
+        : b.status === 'LOST' ? 'badge-red'
+          : b.status === 'CANCELLED' ? 'badge-white'
+            : 'badge-yellow';
+      const actCell = el('td');
+      if (b.status === 'PENDING') {
+        actCell.appendChild(el('button', {
+          type: 'button',
+          className: 'btn btn-red btn-sm',
+          textContent: 'Cancel',
+          onClick: async () => {
+            if (!window.confirm(`Cancel & refund ${b.gameType} (${b.number}) ${fmtMoney(b.amount)} for ${b.userName}?`)) return;
+            try {
+              await api('/api/bets/cancel', { method: 'POST', body: { betId: b.id } });
+              toast('Bet cancelled & refunded.');
+              await refreshAllData();
+            } catch (err) { toast(err.message, 'error'); }
+          },
+        }));
+      } else {
+        actCell.textContent = '-';
+      }
+      tbody.appendChild(el('tr', {}, [
+        el('td', { textContent: fmtTime(b.createdAt) }),
+        el('td', { textContent: b.userName }),
+        el('td', { textContent: b.marketName }),
+        el('td', { textContent: b.gameType }),
+        el('td', { textContent: b.session }),
+        el('td', {}, el('code', { textContent: b.number })),
+        el('td', { textContent: fmtMoney(b.amount) }),
+        el('td', {}, el('span', { className: `badge ${badgeCls}`, textContent: b.status })),
+        el('td', { className: b.payout > 0 ? 'text-blue' : '', textContent: fmtMoney(b.payout) }),
+        actCell,
+      ]));
+    }
+  }
+
+  function openCardEditModal(card) {
+    document.getElementById('edit-card-id').value = card.id;
+    document.getElementById('edit-card-mode').textContent = `${card.entryMode} · ${card.session}`;
+    document.getElementById('edit-card-numbers').value = card.fullNumbers || card.displayNumbers;
+    document.getElementById('edit-card-amount').value = String(card.amountPerNumber);
+    document.getElementById('card-edit-modal').classList.remove('hidden');
+  }
+
+  function openUserWalletModal(u) {
+    document.getElementById('user-modal-title').textContent = `Wallet +/- · ${u.name} (${fmtMoney(u.balance)})`;
+    document.getElementById('uw-user-id').value = u.id;
+    document.getElementById('uw-amount').value = '';
+    document.getElementById('uw-note').value = '';
+    document.getElementById('user-wallet-form').classList.remove('hidden');
+    document.getElementById('user-edit-form').classList.add('hidden');
+    document.getElementById('user-action-modal').classList.remove('hidden');
+  }
+
+  function openUserEditModal(u) {
+    document.getElementById('user-modal-title').textContent = `Controls · ${u.name}`;
+    document.getElementById('ue-user-id').value = u.id;
+    document.getElementById('ue-min-bet').value = String(u.minBet);
+    document.getElementById('ue-max-bet').value = String(u.maxBet);
+    document.getElementById('ue-comm').value = String(u.commissionPct || 0);
+    document.getElementById('ue-comm-wrap').classList.toggle('hidden', u.type !== 'AGENT');
+    document.getElementById('ue-pass').value = '';
+    document.getElementById('user-wallet-form').classList.add('hidden');
+    document.getElementById('user-edit-form').classList.remove('hidden');
+    document.getElementById('user-action-modal').classList.remove('hidden');
+  }
+
   async function renderUsersAndStaff() {
     const reqs = [api('/api/wallet-requests'), api('/api/ledger')];
     if (state.user.role === 'ADMIN') reqs.push(api('/api/staff'));
@@ -786,17 +859,15 @@
         }),
         el('button', {
           type: 'button',
+          className: 'btn btn-blue btn-sm',
+          textContent: 'Wallet +/-',
+          onClick: () => openUserWalletModal(u),
+        }),
+        el('button', {
+          type: 'button',
           className: 'btn btn-yellow btn-sm',
-          textContent: 'Max Bet',
-          onClick: async () => {
-            const val = window.prompt(`Max Bet (₹) for ${u.name}:`, String(u.maxBet));
-            if (val === null) return;
-            try {
-              await api('/api/users/control', { method: 'POST', body: { userId: u.id, maxBet: Number(val) } });
-              toast('Updated bet limit.');
-              await refreshAllData();
-            } catch (err) { toast(err.message, 'error'); }
-          },
+          textContent: 'Controls',
+          onClick: () => openUserEditModal(u),
         }),
       ]);
       uBody.appendChild(el('tr', { className: u.blocked ? 'row-danger' : '' }, [
@@ -831,6 +902,16 @@
       const input = document.getElementById(`rate-${key}`);
       if (input && state.rates[key] !== undefined) input.value = state.rates[key];
     }
+  }
+
+  function renderConfigForm() {
+    const cfg = state.dashboard?.config;
+    if (!cfg) return;
+    document.getElementById('cfg-notice').value = cfg.notice || '';
+    document.getElementById('cfg-min-bet').value = String(cfg.minBet || 10);
+    document.getElementById('cfg-max-bet').value = String(cfg.maxBet || 50000);
+    document.getElementById('cfg-allow-reg').value = cfg.allowRegistration ? 'true' : 'false';
+    document.getElementById('cfg-maint').value = cfg.maintenanceMode ? 'true' : 'false';
   }
 
   async function loadAuditAndChart() {
@@ -986,7 +1067,10 @@
       }
       else if (tabName === 'add-payment') await loadPayments();
       else if (tabName === 'markets') await loadDateResults();
-      else if (tabName === 'exposure') await loadExposure();
+      else if (tabName === 'exposure') {
+        await loadExposure();
+        await loadLiveBets();
+      }
       else if (tabName === 'users') await renderUsersAndStaff();
       else if (tabName === 'rates') await loadAuditAndChart();
     } catch (err) {
@@ -1498,9 +1582,39 @@
     });
 
     // ADD RESULT (***/***(**) by Market & Date)
+    document.getElementById('dr-print-btn').addEventListener('click', () => {
+      window.print();
+    });
+
     document.getElementById('refresh-dashboard-btn').addEventListener('click', async () => {
       await refreshAllData();
       toast('Synced.');
+    });
+
+    document.getElementById('refresh-results-btn').addEventListener('click', async () => {
+      await refreshAllData();
+      toast('Results synced.');
+    });
+
+    document.getElementById('res-preview-btn').addEventListener('click', async () => {
+      const marketId = document.getElementById('res-market').value;
+      const resultDate = document.getElementById('res-date').value || todayStr();
+      const openPanna = document.getElementById('res-open-panna').value.trim();
+      const jodi = document.getElementById('res-jodi').value.trim();
+      const closePanna = document.getElementById('res-close-panna').value.trim();
+      const box = document.getElementById('res-preview-box');
+      try {
+        const res = await api('/api/market-results/preview', {
+          method: 'POST',
+          body: { marketId, resultDate, openPanna, closePanna, jodi },
+        });
+        const s = res.simulation;
+        box.classList.remove('hidden');
+        box.textContent = `Preview ${res.display}: Checking ${s.totalChecked} bet(s) · Collection ${fmtMoney(s.totalCollection)} · Winners: ${s.winningCount} · Payout: ${fmtMoney(s.totalPayout)} · Net House P/L: ${fmtMoney(s.netHouseProfit)}`;
+      } catch (err) {
+        box.classList.add('hidden');
+        toast(err.message, 'error');
+      }
     });
 
     document.getElementById('res-open-panna').addEventListener('input', (e) => {
@@ -1534,6 +1648,7 @@
       document.getElementById('res-jodi').value = '';
       document.getElementById('res-jodi').dataset.manual = '';
       document.getElementById('res-close-panna').value = '';
+      document.getElementById('res-preview-box').classList.add('hidden');
       updateResultFormatPreview(false);
       document.getElementById('res-open-panna').focus();
     });
@@ -1555,6 +1670,7 @@
         document.getElementById('res-jodi').value = '';
         document.getElementById('res-jodi').dataset.manual = '';
         document.getElementById('res-close-panna').value = '';
+        document.getElementById('res-preview-box').classList.add('hidden');
         updateResultFormatPreview(false);
         await refreshAllData();
         await loadDateResults();
@@ -1578,7 +1694,109 @@
       } catch (err) { toast(err.message, 'error'); }
     });
 
-    document.getElementById('calc-exposure-btn').addEventListener('click', loadExposure);
+    document.getElementById('calc-exposure-btn').addEventListener('click', async () => {
+      await loadExposure();
+      await loadLiveBets();
+    });
+
+    document.getElementById('bets-reload-btn').addEventListener('click', loadLiveBets);
+    document.getElementById('bets-filter-status').addEventListener('change', loadLiveBets);
+
+    // Edit Card Modal events
+    document.getElementById('edit-card-close').addEventListener('click', () => {
+      document.getElementById('card-edit-modal').classList.add('hidden');
+    });
+    document.getElementById('edit-card-cancel').addEventListener('click', () => {
+      document.getElementById('card-edit-modal').classList.add('hidden');
+    });
+    document.getElementById('card-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/crm/cards', {
+          method: 'PUT',
+          body: {
+            cardId: document.getElementById('edit-card-id').value,
+            numberInput: document.getElementById('edit-card-numbers').value.trim(),
+            amount: Number(document.getElementById('edit-card-amount').value),
+          },
+        });
+        document.getElementById('card-edit-modal').classList.add('hidden');
+        toast('Card updated & wallet adjusted.');
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // User Modal events
+    document.getElementById('user-modal-close').addEventListener('click', () => {
+      document.getElementById('user-action-modal').classList.add('hidden');
+    });
+    document.getElementById('user-wallet-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/users/wallet', {
+          method: 'POST',
+          body: {
+            userId: document.getElementById('uw-user-id').value,
+            action: document.getElementById('uw-action').value,
+            amount: Number(document.getElementById('uw-amount').value),
+            note: document.getElementById('uw-note').value.trim(),
+          },
+        });
+        document.getElementById('user-action-modal').classList.add('hidden');
+        toast(`Wallet updated! New balance: ${fmtMoney(res.user.balance)}`);
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('user-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const payload = {
+          userId: document.getElementById('ue-user-id').value,
+          minBet: Number(document.getElementById('ue-min-bet').value),
+          maxBet: Number(document.getElementById('ue-max-bet').value),
+          commissionPct: Number(document.getElementById('ue-comm').value || 0),
+        };
+        const pass = document.getElementById('ue-pass').value.trim();
+        if (pass) payload.newPassword = pass;
+        await api('/api/users/control', { method: 'POST', body: payload });
+        document.getElementById('user-action-modal').classList.add('hidden');
+        toast('Account controls updated.');
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // Config & Quick Panna Checker
+    document.getElementById('config-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/config', {
+          method: 'PUT',
+          body: {
+            notice: document.getElementById('cfg-notice').value.trim(),
+            minBet: Number(document.getElementById('cfg-min-bet').value),
+            maxBet: Number(document.getElementById('cfg-max-bet').value),
+            allowRegistration: document.getElementById('cfg-allow-reg').value === 'true',
+            maintenanceMode: document.getElementById('cfg-maint').value === 'true',
+          },
+        });
+        toast('Portal controls saved.');
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('panna-check-input').addEventListener('input', (e) => {
+      const clean = e.target.value.replace(/\D/g, '').slice(0, 3);
+      if (e.target.value !== clean) e.target.value = clean;
+      const out = document.getElementById('panna-check-output');
+      if (clean.length < 3) {
+        out.textContent = 'Enter 3 digits to view canonical Panna, Ank, and SP/DP/TP classification.';
+        return;
+      }
+      const info = analyzeThreeDigits(clean);
+      out.textContent = info.isCanonical
+        ? `Canonical Panna: ${info.canonical} | Type: ${info.type} | Ank: ${info.ank}`
+        : `Input "${clean}" is NOT canonical. Matka canonical order (1..9,0): ${info.canonical} | Type: ${info.type} | Ank: ${info.ank}`;
+    });
 
     document.getElementById('create-staff-form').addEventListener('submit', async (e) => {
       e.preventDefault();

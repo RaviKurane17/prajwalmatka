@@ -569,10 +569,13 @@ test('Agent Daily Result Hishob math matches exact screenshot calculation', () =
   ]);
 });
 
-test('GUNULE, CYCLE with Close No., and explicit Jodi result calculation work accurately', () => {
+test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and result correction work accurately', async () => {
   const g1 = engine.expandCrmEntry({ mode: 'GUNULE', numberInput: '1, 14, 128', amount: 20, panSession: 'OPEN' });
   assert.equal(g1.items.length, 3);
   assert.deepEqual(g1.items.map((i) => i.gameType), ['SINGLE', 'JODI', 'SP']);
+
+  const gMul = engine.expandCrmEntry({ mode: 'GUNULE', numberInput: '12*34', amount: 15 });
+  assert.deepEqual(gMul.items.map((i) => i.number), ['13', '14', '23', '24']);
 
   const cyc = engine.expandCrmEntry({ mode: 'CYCLE', numberInput: '12', secondNumberInput: '34', amount: 10 });
   assert.equal(cyc.items.length, 20);
@@ -583,4 +586,102 @@ test('GUNULE, CYCLE with Close No., and explicit Jodi result calculation work ac
   assert.equal(explicitJodiRes.jodi, '82');
   assert.equal(explicitJodiRes.closeAnk, '2');
   assert.equal(explicitJodiRes.display, '170 - 82 - xxx');
+
+  const jodiWinEval = engine.evaluateBet(
+    { gameType: 'JODI', session: 'FULL', number: '82', amount: 10 },
+    { openPanna: '170', closePanna: null, jodi: '82' }
+  );
+  assert.equal(jodiWinEval.status, 'WON');
+  assert.equal(jodiWinEval.payout, 950);
+
+  const editedRun = engine.resolveEditedCardItems({
+    card: { entryMode: 'RUNNINGPAN', session: 'OPEN', displayNumbers: '123 - 126', amountPerNumber: 10 },
+    existingBets: [],
+    numberInput: '123 - 125',
+    amount: 20,
+  });
+  assert.ok(editedRun.length >= 3);
+  assert.equal(editedRun[0].amount, 20);
+
+  // End-to-end API test for CYCLE dual-card split, result preview, and result re-settlement
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'matka-audit-'));
+  const dbPath = path.join(tmpDir, 'db.json');
+  const store = new JsonDataStore(dbPath);
+  const { server } = createAppServer({ store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const admLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: process.env.ADMIN_DEMO_PASSWORD || 'Admin@123' }),
+    });
+    const admCookie = admLogin.headers.get('set-cookie').split(';')[0];
+    const admJson = await admLogin.json();
+
+    // Submit CYCLE with both Open No. 12 and Close No. 34 on Kalyan for a future/specific date
+    const testDate = '2026-12-07';
+    const cycSubmit = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({
+        marketId: 'mkt_kalyan',
+        agentCode: '098',
+        entryDate: testDate,
+        mode: 'CYCLE',
+        numberInput: '12',
+        secondNumberInput: '34',
+        amount: 10,
+      }),
+    });
+    assert.equal(cycSubmit.status, 201);
+
+    const cardsList = await fetch(`${baseUrl}/api/crm/cards?marketId=mkt_kalyan&entryDate=${testDate}`, {
+      headers: { Cookie: admCookie },
+    });
+    const cardsJson = await cardsList.json();
+    assert.equal(cardsJson.cards.length, 2);
+    assert.equal(cardsJson.totals.openTotal, 100);
+    assert.equal(cardsJson.totals.closeTotal, 100);
+    assert.equal(cardsJson.totals.grandTotal, 200);
+
+    // Preview result payout before declaring
+    const prevRes = await fetch(`${baseUrl}/api/market-results/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', resultDate: testDate, openPanna: '128', closePanna: '349' }),
+    });
+    assert.equal(prevRes.status, 200);
+    const prevJson = await prevRes.json();
+    assert.equal(prevJson.simulation.winningCount, 2); // 128 in cycle 12 + 349 in cycle 34
+
+    // Declare result, then correct it and verify payouts cleanly re-settle without double credit
+    const save1 = await fetch(`${baseUrl}/api/market-results`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', resultDate: testDate, openPanna: '128', closePanna: '349' }),
+    });
+    assert.equal(save1.status, 200);
+
+    const agentAfter1 = await fetch(`${baseUrl}/api/agents/lookup?code=098`, { headers: { Cookie: admCookie } }).then((r) => r.json());
+    const balAfterWin1 = agentAfter1.agent.balance;
+
+    // Update result to a non-matching close panna 589 -> should reverse 349 SP win cleanly
+    const save2 = await fetch(`${baseUrl}/api/market-results`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', resultDate: testDate, openPanna: '128', closePanna: '589' }),
+    });
+    assert.equal(save2.status, 200);
+    const save2Json = await save2.json();
+    assert.equal(save2Json.settlement.winningCount, 1);
+
+    const agentAfter2 = await fetch(`${baseUrl}/api/agents/lookup?code=098`, { headers: { Cookie: admCookie } }).then((r) => r.json());
+    assert.equal(agentAfter2.agent.balance, engine.roundMoney(balAfterWin1 - 1500));
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

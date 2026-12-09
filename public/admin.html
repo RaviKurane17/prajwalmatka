@@ -238,7 +238,10 @@
       <section id="tab-daily-result" class="tab-panel">
         <div class="section-head">
           <h2>DAILY RESULT</h2>
-          <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+          <div class="btn-row">
+            <button type="button" id="dr-print-btn" class="btn btn-outline btn-sm">Print Hishob</button>
+            <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+          </div>
         </div>
 
         <!-- Exact Filter Row matching crm.yashrajnidhi.com/daily_result -->
@@ -299,7 +302,7 @@
       <section id="tab-markets" class="tab-panel">
         <div class="section-head">
           <h2>ADD RESULT ( ***/***(**) )</h2>
-          <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+          <button type="button" id="refresh-results-btn" class="btn btn-blue btn-sm">Sync Now</button>
         </div>
 
         <div class="two-col">
@@ -334,9 +337,11 @@
                 </div>
               </div>
               <div id="res-panna-helper" class="helper-strip">Result Preview: ***/***(**) — Enter 3-digit Open Panna (and optional Close Panna).</div>
+              <div id="res-preview-box" class="preview-box hidden"></div>
               <div class="btn-row">
+                <button type="button" id="res-preview-btn" class="btn btn-yellow">Preview Payout</button>
                 <button type="submit" class="btn btn-green">Save &amp; Settle Result</button>
-                <button type="button" id="res-clear-btn" class="btn btn-yellow">Clear</button>
+                <button type="button" id="res-clear-btn" class="btn btn-outline">Clear</button>
               </div>
             </form>
           </div>
@@ -602,6 +607,41 @@
           </div>
           <div id="jodi-matrix" class="jodi-matrix"></div>
         </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Live Tickets / Bets Monitor</h3>
+            <div class="filter-bar">
+              <select id="bets-filter-status">
+                <option value="">All Status</option>
+                <option value="PENDING">PENDING</option>
+                <option value="WON">WON</option>
+                <option value="LOST">LOST</option>
+                <option value="CANCELLED">CANCELLED</option>
+              </select>
+              <button type="button" id="bets-reload-btn" class="btn btn-blue btn-sm">Reload</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Account</th>
+                  <th>Market</th>
+                  <th>Type</th>
+                  <th>Session</th>
+                  <th>Number</th>
+                  <th>Stake</th>
+                  <th>Status</th>
+                  <th>Payout</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="live-bets-body"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <!-- 5. AGENTS, SUB-USERS & WALLET REQUESTS -->
@@ -843,6 +883,62 @@
           </div>
         </div>
 
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Site Notice &amp; Player Portal Controls</h3>
+              <span class="badge badge-blue">Admin Only</span>
+            </div>
+            <form id="config-form" class="form-stack">
+              <div class="field">
+                <label for="cfg-notice">Live Banner Notice</label>
+                <input id="cfg-notice" type="text" maxlength="260" placeholder="Announcement for Player Portal" />
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="cfg-min-bet">Default Min Bet (₹)</label>
+                  <input id="cfg-min-bet" type="number" min="1" required />
+                </div>
+                <div class="field">
+                  <label for="cfg-max-bet">Default Max Bet (₹)</label>
+                  <input id="cfg-max-bet" type="number" min="10" required />
+                </div>
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="cfg-allow-reg">Player Registration</label>
+                  <select id="cfg-allow-reg">
+                    <option value="true">Allowed</option>
+                    <option value="false">Disabled</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cfg-maint">Maintenance Mode</label>
+                  <select id="cfg-maint">
+                    <option value="false">Live (Betting Active)</option>
+                    <option value="true">Paused (Maintenance)</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-blue">Save Portal Controls</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Quick Panna Order &amp; Ank Checker</h3>
+              <span class="badge badge-yellow">Matka Order: 1..9,0</span>
+            </div>
+            <div class="form-stack">
+              <div class="field">
+                <label for="panna-check-input">Enter any 3 Digits</label>
+                <input id="panna-check-input" type="text" maxlength="3" placeholder="e.g. 021 or 128" />
+              </div>
+              <div id="panna-check-output" class="helper-strip">Enter 3 digits to view canonical Panna, Ank, and SP/DP/TP classification.</div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h3>Complete 220 Matka Panna Chart</h3>
@@ -870,6 +966,91 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- EDIT CRM ENTRY CARD MODAL -->
+  <div id="card-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3>Edit Entry Card (<span id="edit-card-mode">MODE</span>)</h3>
+        <button type="button" id="edit-card-close" class="drawer-close" aria-label="Close">✕</button>
+      </div>
+      <form id="card-edit-form" class="form-stack">
+        <input type="hidden" id="edit-card-id" />
+        <div class="field">
+          <label for="edit-card-numbers">Numbers / Pannas (comma or space separated)</label>
+          <textarea id="edit-card-numbers" rows="3" required></textarea>
+        </div>
+        <div class="field">
+          <label for="edit-card-amount">Amount per Number (₹)</label>
+          <input id="edit-card-amount" type="number" min="1" step="1" required />
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-green">Save Changes</button>
+          <button type="button" id="edit-card-cancel" class="btn btn-outline">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- USER WALLET / CONTROLS MODAL -->
+  <div id="user-action-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="user-modal-title">Account Action</h3>
+        <button type="button" id="user-modal-close" class="drawer-close" aria-label="Close">✕</button>
+      </div>
+      <form id="user-wallet-form" class="form-stack hidden">
+        <input type="hidden" id="uw-user-id" />
+        <div class="two-col-tight">
+          <div class="field">
+            <label for="uw-action">Action</label>
+            <select id="uw-action">
+              <option value="DEPOSIT">CREDIT (+ Deposit)</option>
+              <option value="WITHDRAW">DEBIT (- Withdraw)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="uw-amount">Amount (₹)</label>
+            <input id="uw-amount" type="number" min="1" step="1" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="uw-note">Note / Reference</label>
+          <input id="uw-note" type="text" placeholder="Optional note" />
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-blue">Apply Wallet Change</button>
+        </div>
+      </form>
+
+      <form id="user-edit-form" class="form-stack hidden">
+        <input type="hidden" id="ue-user-id" />
+        <div class="two-col-tight">
+          <div class="field">
+            <label for="ue-min-bet">Min Bet (₹)</label>
+            <input id="ue-min-bet" type="number" min="1" required />
+          </div>
+          <div class="field">
+            <label for="ue-max-bet">Max Bet (₹)</label>
+            <input id="ue-max-bet" type="number" min="10" required />
+          </div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field" id="ue-comm-wrap">
+            <label for="ue-comm">Commission %</label>
+            <input id="ue-comm" type="number" min="0" max="20" step="0.5" />
+          </div>
+          <div class="field">
+            <label for="ue-pass">New Password (optional)</label>
+            <input id="ue-pass" type="text" placeholder="Min 6 chars to reset" />
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-blue">Update Controls</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script src="/admin.js"></script>
