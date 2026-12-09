@@ -331,6 +331,9 @@ test('CRM 13 Entry Modes expand accurately (Chokada, Cycle, Cut, Running, Beriz,
   assert.equal(engine.getCyclePannas('12').length, 10);
   assert.deepEqual(engine.getCutPannas('123'), ['123', '128', '137', '178', '236', '268', '367', '678']);
   assert.equal(engine.getRunningPannas('ALL').length, 8);
+  assert.deepEqual(engine.getRunningPannas('123', '127'), ['123', '124', '125', '126', '127']);
+  assert.deepEqual(engine.getRunningPannas('123', '120'), ['123', '124', '125', '126', '127', '128', '129', '120']);
+  assert.throws(() => engine.getRunningPannas('128', '123'), /must be bigger than or equal/);
   assert.deepEqual(engine.getBerizJodis('5'), ['05', '14', '23', '32', '41', '50', '69', '78', '87', '96']);
   assert.deepEqual(engine.getFarakJodis('3'), ['03', '14', '25', '36', '47', '58', '69', '70', '81', '92']);
 

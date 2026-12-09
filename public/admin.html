@@ -138,18 +138,27 @@
               <button type="button" class="sub-pill" data-pfilter="SP">SP</button>
               <button type="button" class="sub-pill" data-pfilter="DP">DP</button>
               <button type="button" class="sub-pill" data-pfilter="TP">TP</button>
+              <select id="crm-pan-session" title="Open or Close Session" style="padding:3px 6px; border:1px solid #bfdbfe; border-radius:4px; font-size:12px; font-weight:700; color:#1d4ed8; background:#fff;">
+                <option value="OPEN">OPEN</option>
+                <option value="CLOSE">CLOSE</option>
+              </select>
             </div>
           </div>
 
-          <!-- Row 3: Number, Amount, Submit, Save Msg -->
+          <!-- Row 3: Number, Number 2 (Running Pan), Amount, Submit, Save Msg -->
           <form id="crm-entry-form" class="crm-entry-row">
-            <div class="field" style="min-width:210px; flex:1.2;">
+            <div class="field" style="min-width:190px; flex:1.1;">
               <label for="crm-number">ENTER NUMBER</label>
               <input id="crm-number" type="text" placeholder="e.g. 249, 690 (or 1234 for Chokada)" autocomplete="off" />
               <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:2px;">
                 <span class="muted">NUMBER</span>
                 <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;">DELETE</button>
               </div>
+            </div>
+            <div id="crm-number2-wrap" class="field hidden" style="min-width:170px; flex:0.9;">
+              <label for="crm-number-2">ENTER ANOTHER NUMBER</label>
+              <input id="crm-number-2" type="text" maxlength="3" placeholder="Number 2" autocomplete="off" />
+              <div style="font-size:11px; margin-top:2px;" class="muted">END PANNA (SMALL → BIGGER)</div>
             </div>
             <div class="field" style="min-width:150px; flex:0.8;">
               <label for="crm-amount">ENTER AMOUNT</label>

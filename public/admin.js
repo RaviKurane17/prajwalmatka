@@ -894,20 +894,63 @@
     }
   }
 
+  function syncModeUi() {
+    const isRunning = state.activeMode === 'RUNNING_PAN';
+    const wrap2 = document.getElementById('crm-number2-wrap');
+    const num1 = document.getElementById('crm-number');
+    const num2 = document.getElementById('crm-number-2');
+    const sessSel = document.getElementById('crm-pan-session');
+
+    wrap2.classList.toggle('hidden', !isRunning);
+    if (isRunning) {
+      num1.setAttribute('maxlength', '3');
+      num1.placeholder = 'Start Panna (3 digits)';
+      num2.placeholder = 'Number 2 (3 digits)';
+    } else {
+      num1.removeAttribute('maxlength');
+      num1.placeholder = 'e.g. 249, 690 (or 1234 for Chokada)';
+      num2.value = '';
+    }
+
+    if (state.activeMode === 'CLOSE_PAN' || state.activeMode === 'CLOSE') {
+      sessSel.value = 'CLOSE';
+    } else if (state.activeMode === 'OPEN_PAN' || state.activeMode === 'OPEN') {
+      sessSel.value = 'OPEN';
+    }
+  }
+
   function updateExpandPreview() {
     const box = document.getElementById('crm-expand-preview');
     const num = document.getElementById('crm-number').value.trim();
+    const num2 = document.getElementById('crm-number-2').value.trim();
     const amt = Number(document.getElementById('crm-amount').value || 0);
-    if (!num && state.activeMode !== 'RUNNING_PAN') {
+    if (!num && !num2 && state.activeMode !== 'RUNNING_PAN') {
       box.classList.add('hidden');
       return;
     }
     const modeLabel = state.activeMode.replace('_', ' ');
     const filterTxt = state.pannaFilter ? ` [${state.pannaFilter}]` : '';
+    const sessTxt = document.getElementById('crm-pan-session').value;
+
+    if (state.activeMode === 'RUNNING_PAN') {
+      if (/^[0-9]{3}$/.test(num) && /^[0-9]{3}$/.test(num2)) {
+        const p1 = analyzeThreeDigits(num).canonical;
+        const p2 = analyzeThreeDigits(num2).canonical;
+        box.classList.remove('hidden');
+        box.textContent = `Mode: RUNNING PAN (${sessTxt})${filterTxt} | Range: ${p1} → ${p2}${amt > 0 ? ` @ ${fmtMoney(amt)} per Panna` : ' | Enter Amount'}`;
+        return;
+      }
+      if (/^[0-9]{3}$/.test(num) && !num2) {
+        box.classList.remove('hidden');
+        box.textContent = `Mode: RUNNING PAN (${sessTxt}) | Start: ${analyzeThreeDigits(num).canonical} → Enter 3 digits in Number 2`;
+        return;
+      }
+    }
+
     box.classList.remove('hidden');
     box.textContent = amt > 0
-      ? `Mode: ${modeLabel}${filterTxt} | Input: "${num || 'ALL'}" @ ${fmtMoney(amt)} per number`
-      : `Mode: ${modeLabel}${filterTxt} | Enter Amount and click SUBMIT`;
+      ? `Mode: ${modeLabel} (${sessTxt})${filterTxt} | Input: "${num || 'ALL'}" @ ${fmtMoney(amt)} per number`
+      : `Mode: ${modeLabel} (${sessTxt})${filterTxt} | Enter Amount and click SUBMIT`;
   }
 
   function startRealtimeSync() {
@@ -1010,7 +1053,9 @@
         document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p === pill));
         const radio = pill.querySelector('input[type="radio"]');
         if (radio) radio.checked = true;
+        syncModeUi();
         updateExpandPreview();
+        document.getElementById('crm-number').focus();
       });
     });
 
@@ -1024,12 +1069,37 @@
       });
     });
 
+    document.getElementById('crm-pan-session').addEventListener('change', updateExpandPreview);
+
     document.getElementById('crm-clear-num-btn').addEventListener('click', () => {
       document.getElementById('crm-number').value = '';
+      document.getElementById('crm-number-2').value = '';
+      updateExpandPreview();
+      document.getElementById('crm-number').focus();
+    });
+
+    document.getElementById('crm-number').addEventListener('input', (e) => {
+      if (state.activeMode === 'RUNNING_PAN') {
+        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
+        if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
+        updateExpandPreview();
+        if (digitsOnly.length === 3) {
+          document.getElementById('crm-number-2').focus();
+        }
+        return;
+      }
       updateExpandPreview();
     });
 
-    document.getElementById('crm-number').addEventListener('input', updateExpandPreview);
+    document.getElementById('crm-number-2').addEventListener('input', (e) => {
+      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
+      if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
+      updateExpandPreview();
+      if (digitsOnly.length === 3) {
+        document.getElementById('crm-amount').focus();
+      }
+    });
+
     document.getElementById('crm-amount').addEventListener('input', updateExpandPreview);
 
     document.getElementById('crm-entry-form').addEventListener('submit', async (e) => {
@@ -1038,7 +1108,7 @@
         const agentCode = document.getElementById('crm-agent-code').value.trim();
         const agent = lookupAgentByCode(agentCode);
         const msgSel = document.getElementById('crm-msg-no').value;
-        const panSession = state.activeMode === 'CLOSE_PAN' || state.activeMode === 'CLOSE' ? 'CLOSE' : 'OPEN';
+        const panSession = document.getElementById('crm-pan-session').value;
 
         const res = await api('/api/crm/cards', {
           method: 'POST',
@@ -1050,16 +1120,19 @@
             msgNo: msgSel === 'ALL' ? 'Null' : msgSel,
             mode: state.activeMode,
             numberInput: document.getElementById('crm-number').value.trim(),
+            secondNumberInput: document.getElementById('crm-number-2').value.trim(),
             amount: Number(document.getElementById('crm-amount').value),
             pannaFilter: state.pannaFilter,
             panSession,
           },
         });
         document.getElementById('crm-number').value = '';
+        document.getElementById('crm-number-2').value = '';
         document.getElementById('crm-amount').value = '';
         updateExpandPreview();
         toast(`Added ${res.card.entryMode} (${res.card.itemCount} no.) · Total ${fmtMoney(res.card.totalAmount)}`);
         await refreshAllData();
+        document.getElementById('crm-number').focus();
       } catch (err) { toast(err.message, 'error'); }
     });
 
