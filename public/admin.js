@@ -1110,15 +1110,32 @@
   }
 
   function renderNumberChips() {
-    const bar = document.getElementById('crm-chip-bar');
-    bar.classList.add('hidden');
-    clearEl(bar);
-    const sub = document.getElementById('crm-num1-sub');
+    const list = document.getElementById('crm-row-list');
+    clearEl(list);
     if (state.numberChips.length === 0) {
-      sub.textContent = 'NUMBER';
-    } else {
-      sub.textContent = `NUMBER : ${state.numberChips.join(', ')}`;
+      list.classList.add('hidden');
+      return;
     }
+    list.classList.remove('hidden');
+    state.numberChips.forEach((num, idx) => {
+      list.appendChild(
+        el('div', { className: 'num-row-item' }, [
+          el('span', { textContent: num }),
+          el('button', {
+            type: 'button',
+            className: 'num-row-del-btn',
+            title: `Remove ${num}`,
+            textContent: '-',
+            onClick: () => {
+              state.numberChips.splice(idx, 1);
+              renderNumberChips();
+              updateExpandPreview();
+              document.getElementById('crm-number').focus();
+            },
+          }),
+        ])
+      );
+    });
   }
 
   function selectEntryMode(mode) {
@@ -1180,12 +1197,12 @@
         num2Sub.textContent = 'END PANNA (SMALL → BIGGER)';
       } else if (isCycle) {
         num1Label.textContent = 'NUMBER';
-        num1.setAttribute('maxlength', '2');
-        num1.placeholder = 'Open Cycle (2 digits)';
+        num1.setAttribute('maxlength', '9');
+        num1.placeholder = 'Open Cycle (2-9 digits)';
         num2Label.textContent = 'CLOSE NO.';
-        num2.setAttribute('maxlength', '2');
-        num2.placeholder = 'Close No. (optional)';
-        num2Sub.textContent = 'CLOSE CYCLE NO.';
+        num2.setAttribute('maxlength', '9');
+        num2.placeholder = 'Close No. (2-9 digits, optional)';
+        num2Sub.textContent = 'CLOSE NO. (2-9 DIGITS)';
       } else {
         num1Label.textContent = 'ENTER NUMBER';
         const autoLen = getAutoBoxLength();
@@ -1377,7 +1394,7 @@
       pill.addEventListener('click', () => selectEntryMode(pill.dataset.mode));
     });
 
-    // Global Keyboard Shortcuts for Entry Modes (only when Dashboard is active)
+    // Global Keyboard Shortcuts & Arrow/Enter Navigation across CRM
     const MODE_SHORTCUTS = {
       o: 'OPEN',
       j: 'JODI',
@@ -1397,27 +1414,182 @@
       'crm-number', 'crm-number-2', 'crm-amount',
       'dual-left-num', 'dual-left-amt', 'dual-right-num', 'dual-right-amt',
     ]);
+
+    function getNavOrder() {
+      const isDual = state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN';
+      const hasNum2 = state.activeMode === 'RUNNING_PAN' || state.activeMode === 'CYCLE';
+      const topBar = ['crm-agent-code', 'crm-market', 'crm-date', 'crm-msg-no'];
+      if (isDual) {
+        return [...topBar, 'dual-left-num', 'dual-left-amt', 'dual-right-num', 'dual-right-amt', 'crm-submit-btn', 'crm-save-msg-btn'];
+      }
+      return hasNum2
+        ? [...topBar, 'crm-number', 'crm-number-2', 'crm-amount', 'crm-submit-btn', 'crm-save-msg-btn']
+        : [...topBar, 'crm-number', 'crm-amount', 'crm-submit-btn', 'crm-save-msg-btn'];
+    }
+
+    function moveFocusRelative(step) {
+      const order = getNavOrder();
+      const activeId = document.activeElement?.id || '';
+      const idx = order.indexOf(activeId);
+      if (idx === -1) return;
+      const nextIdx = (idx + step + order.length) % order.length;
+      const target = document.getElementById(order[nextIdx]);
+      if (target) {
+        target.focus();
+        if (target.select && target.tagName === 'INPUT' && target.type !== 'date') target.select();
+      }
+    }
+
     document.addEventListener('keydown', (e) => {
-      if (!state.authenticated || state.currentTab !== 'dashboard') return;
+      if (!state.authenticated) return;
+
+      if (e.key === 'Escape') {
+        closeDrawer();
+        document.getElementById('card-edit-modal').classList.add('hidden');
+        document.getElementById('user-action-modal').classList.add('hidden');
+        return;
+      }
+
       if (!document.getElementById('card-edit-modal').classList.contains('hidden')) return;
       if (!document.getElementById('user-action-modal').classList.contains('hidden')) return;
 
       const key = String(e.key || '').toLowerCase();
-      const targetMode = MODE_SHORTCUTS[key];
-      if (!targetMode) return;
+      const hasCtrl = e.ctrlKey || e.metaKey;
 
-      const activeId = document.activeElement?.id || '';
-      const tag = (document.activeElement?.tagName || '').toLowerCase();
-      const isCtrlJ = (e.ctrlKey || e.metaKey) && key === 'j';
-      const isAltCombo = e.altKey && !e.ctrlKey && !e.metaKey;
-      const isBareKeyAllowed = !e.ctrlKey && !e.metaKey && !e.altKey && (
+      // Ctrl+Q or Alt+Q -> focus Agent ID from anywhere
+      if ((hasCtrl || e.altKey) && key === 'q') {
+        e.preventDefault();
+        if (state.currentTab !== 'dashboard') switchTab('dashboard');
+        const ag = document.getElementById('crm-agent-code');
+        if (ag) { ag.focus(); ag.select(); }
+        return;
+      }
+
+      if (state.currentTab !== 'dashboard') return;
+
+      // Ctrl+S -> Save Msg
+      if (hasCtrl && !e.altKey && key === 's') {
+        e.preventDefault();
+        document.getElementById('crm-save-msg-btn').click();
+        return;
+      }
+
+      // Ctrl+D -> Clear Numbers
+      if (hasCtrl && !e.altKey && key === 'd') {
+        e.preventDefault();
+        document.getElementById('crm-clear-num-btn').click();
+        return;
+      }
+
+      const active = document.activeElement;
+      const activeId = active?.id || '';
+      const tag = (active?.tagName || '').toLowerCase();
+
+      // Forward / Backward Arrow Keys between CRM controls
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const order = getNavOrder();
+        if (order.includes(activeId)) {
+          let atBoundary = true;
+          if (tag === 'input' && active.type === 'text') {
+            try {
+              const s = active.selectionStart ?? 0;
+              const end = active.selectionEnd ?? 0;
+              const len = (active.value || '').length;
+              atBoundary = e.key === 'ArrowRight' ? (end >= len) : (s === 0);
+            } catch { atBoundary = true; }
+          } else if (tag === 'input' && active.type === 'number') {
+            atBoundary = !active.value || e.altKey;
+          }
+          if (atBoundary) {
+            e.preventDefault();
+            moveFocusRelative(e.key === 'ArrowRight' ? 1 : -1);
+            return;
+          }
+        }
+      }
+
+      // Alt+1/2/3 -> SP/DP/TP sub-filter
+      if (e.altKey && !hasCtrl && ['1', '2', '3'].includes(key)) {
+        e.preventDefault();
+        const pf = key === '1' ? 'SP' : key === '2' ? 'DP' : 'TP';
+        const btn = document.querySelector(`.sub-pill[data-pfilter="${pf}"]`);
+        if (btn) btn.click();
+        return;
+      }
+
+      // G -> Toggle Grouped View, A -> Toggle Open/Close Session
+      const isBareShortcutContext = !hasCtrl && !e.altKey && (
         NUMERIC_INPUT_IDS.has(activeId) || !['input', 'textarea', 'select'].includes(tag)
       );
+      if ((key === 'g' && (isBareShortcutContext || e.altKey)) && !hasCtrl) {
+        e.preventDefault();
+        const chk = document.getElementById('crm-grouped-toggle');
+        chk.checked = !chk.checked;
+        renderCrmCards();
+        return;
+      }
+      if ((key === 'a' && (isBareShortcutContext || e.altKey)) && !hasCtrl) {
+        e.preventDefault();
+        const sel = document.getElementById('crm-pan-session');
+        sel.value = sel.value === 'OPEN' ? 'CLOSE' : 'OPEN';
+        updateExpandPreview();
+        return;
+      }
 
-      if (isCtrlJ || isAltCombo || isBareKeyAllowed) {
+      // Delete key clears rows when inside empty numeric field
+      if (e.key === 'Delete' && NUMERIC_INPUT_IDS.has(activeId) && !active.value) {
+        e.preventDefault();
+        document.getElementById('crm-clear-num-btn').click();
+        return;
+      }
+
+      // Mode switch shortcuts (O, J/Ctrl+J, H, Y, T, R, S, U, B, F, P, L, C)
+      const targetMode = MODE_SHORTCUTS[key];
+      if (!targetMode) return;
+      const isCtrlJ = hasCtrl && key === 'j';
+      const isAltCombo = e.altKey && !hasCtrl;
+      if (isCtrlJ || isAltCombo || isBareShortcutContext) {
         e.preventDefault();
         selectEntryMode(targetMode);
       }
+    });
+
+    // Enter navigation for top context inputs & dual-pair boxes
+    document.getElementById('crm-agent-code').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const mkt = document.getElementById('crm-market');
+        if (!mkt.value) { mkt.focus(); return; }
+        if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
+          document.getElementById('dual-left-num').focus();
+        } else {
+          document.getElementById('crm-number').focus();
+        }
+      }
+    });
+    ['crm-market', 'crm-date', 'crm-msg-no'].forEach((id) => {
+      document.getElementById(id).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
+            document.getElementById('dual-left-num').focus();
+          } else {
+            document.getElementById('crm-number').focus();
+          }
+        }
+      });
+    });
+    document.getElementById('dual-left-num').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); document.getElementById('dual-left-amt').focus(); }
+    });
+    document.getElementById('dual-left-amt').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && document.getElementById('dual-right-num').value.trim()) {
+        e.preventDefault();
+        document.getElementById('dual-right-amt').focus();
+      }
+    });
+    document.getElementById('dual-right-num').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); document.getElementById('dual-right-amt').focus(); }
     });
 
     // SP / DP / TP Sub-pills
@@ -1472,12 +1644,9 @@
         return;
       }
       if (m === 'CYCLE') {
-        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 2);
+        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 9);
         if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
         updateExpandPreview();
-        if (digitsOnly.length === 2) {
-          document.getElementById('crm-number-2').focus();
-        }
         return;
       }
       const autoLen = getAutoBoxLength();
@@ -1500,24 +1669,29 @@
         state.numberChips.pop();
         renderNumberChips();
         updateExpandPreview();
-      } else if (e.key === 'Enter' && (!e.target.value || state.numberChips.length > 0)) {
+      } else if (e.key === 'Enter') {
         e.preventDefault();
+        if (state.activeMode === 'CYCLE' || state.activeMode === 'RUNNING_PAN') {
+          const num2 = document.getElementById('crm-number-2');
+          if (!num2.value) { num2.focus(); return; }
+        }
         document.getElementById('crm-amount').focus();
       }
     });
 
     document.getElementById('crm-number-2').addEventListener('input', (e) => {
-      const targetLen = state.activeMode === 'CYCLE' ? 2 : 3;
+      const isCycle = state.activeMode === 'CYCLE';
+      const targetLen = isCycle ? 9 : 3;
       const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, targetLen);
       if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
       updateExpandPreview();
-      if (digitsOnly.length === targetLen) {
+      if (!isCycle && digitsOnly.length === 3) {
         document.getElementById('crm-amount').focus();
       }
     });
 
     document.getElementById('crm-number-2').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.target.value) {
+      if (e.key === 'Enter') {
         e.preventDefault();
         document.getElementById('crm-amount').focus();
       }

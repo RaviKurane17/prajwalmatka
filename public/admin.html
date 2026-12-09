@@ -145,10 +145,18 @@
               </select>
             </div>
           </div>
-          <div class="shortcut-strip" title="Keyboard shortcuts for quick mode switching">
+          <div class="shortcut-strip" title="Keyboard shortcuts for fast CRM operation">
             <span><strong>Shortcuts:</strong></span>
+            <span><kbd>Ctrl+Q</kbd> Agent</span>
+            <span><kbd>←</kbd>/<kbd>→</kbd> Move Box</span>
+            <span><kbd>Enter</kbd> Next/Submit</span>
+            <span><kbd>Ctrl+S</kbd> Save Msg</span>
+            <span><kbd>Del</kbd> Clear</span>
+            <span><kbd>G</kbd> Grouped</span>
+            <span><kbd>A</kbd> Open/Close</span>
+            <span>|</span>
             <span><kbd>O</kbd> Open</span>
-            <span><kbd>J</kbd> / <kbd>Ctrl+J</kbd> Jodi</span>
+            <span><kbd>J</kbd>/<kbd>Ctrl+J</kbd> Jodi</span>
             <span><kbd>H</kbd> Chokada</span>
             <span><kbd>Y</kbd> Cycle</span>
             <span><kbd>T</kbd> Cut</span>
@@ -163,22 +171,22 @@
           </div>
 
           <!-- Row 3: Entry Inputs -->
-          <form id="crm-entry-form" class="crm-entry-row">
+          <form id="crm-entry-form" class="crm-entry-row" style="align-items:flex-start;">
             <!-- Standard / Auto-Box / Running Pan / Cycle Inputs -->
-            <div id="crm-standard-inputs" style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; flex:1;">
+            <div id="crm-standard-inputs" style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:12px; flex:1;">
               <div class="field" style="min-width:200px; flex:1.15;">
                 <label id="crm-num1-label" for="crm-number">ENTER NUMBER</label>
-                <div id="crm-chip-bar" class="num-chips-strip hidden"></div>
                 <input id="crm-number" type="text" placeholder="Number" autocomplete="off" />
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; padding:0 4px;">
                   <span id="crm-num1-sub" class="num-bottom-strip">NUMBER</span>
                   <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;flex-shrink:0;">DELETE</button>
                 </div>
+                <div id="crm-row-list" class="num-row-list hidden"></div>
               </div>
               <div id="crm-number2-wrap" class="field hidden" style="min-width:170px; flex:0.9;">
                 <label id="crm-num2-label" for="crm-number-2">ENTER ANOTHER NUMBER</label>
-                <input id="crm-number-2" type="text" maxlength="3" placeholder="Number 2" autocomplete="off" />
-                <div id="crm-num2-sub" style="font-size:11px; margin-top:2px;" class="muted">END PANNA (SMALL → BIGGER)</div>
+                <input id="crm-number-2" type="text" maxlength="9" placeholder="Number 2" autocomplete="off" />
+                <div id="crm-num2-sub" style="font-size:11px; margin-top:4px;" class="muted">CLOSE NO. (UP TO 9 DIGITS)</div>
               </div>
               <div class="field" style="min-width:150px; flex:0.8;">
                 <label for="crm-amount">ENTER AMOUNT</label>
@@ -225,8 +233,8 @@
               </div>
             </div>
 
-            <button type="submit" class="btn btn-green" style="height:38px;">SUBMIT</button>
-            <button type="button" id="crm-save-msg-btn" class="btn btn-blue" style="height:38px;">SAVE MSG</button>
+            <button type="submit" id="crm-submit-btn" class="btn btn-green" style="height:36px; margin-top:21px;">SUBMIT</button>
+            <button type="button" id="crm-save-msg-btn" class="btn btn-blue" style="height:36px; margin-top:21px;">SAVE MSG</button>
           </form>
 
           <div id="crm-expand-preview" class="helper-strip hidden" style="margin-top:8px;"></div>
