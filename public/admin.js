@@ -193,16 +193,17 @@
       const sel = document.getElementById(id);
       const prev = sel.value;
       clearEl(sel);
-      if (id === 'pay-market') {
-        sel.appendChild(el('option', { value: '', textContent: 'Select Market (All)' }));
-      }
+      sel.appendChild(el('option', {
+        value: '',
+        textContent: id === 'pay-market' ? '-- Select Market (All) --' : '-- Select Market --',
+      }));
       for (const m of markets) {
         sel.appendChild(el('option', { value: m.id, textContent: m.name }));
       }
       if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
         sel.value = prev;
-      } else if (id === 'crm-market' && markets.length > 0 && !sel.value) {
-        sel.value = markets[0].id;
+      } else {
+        sel.value = '';
       }
     }
   }
@@ -213,6 +214,18 @@
     const agentCode = document.getElementById('crm-agent-code').value.trim();
     const agent = lookupAgentByCode(agentCode);
     const msgNo = document.getElementById('crm-msg-no').value || 'ALL';
+
+    if (!marketId && !agent) {
+      state.crmData = { cards: [], msgList: [], totals: { openTotal: 0, closeTotal: 0, grandTotal: 0 }, market: null };
+      document.getElementById('crm-open-msg').value = '0';
+      document.getElementById('crm-close-msg').value = '0';
+      document.getElementById('sum-open').textContent = fmtMoney(0);
+      document.getElementById('sum-close').textContent = fmtMoney(0);
+      document.getElementById('sum-total').textContent = fmtMoney(0);
+      document.getElementById('sum-result').textContent = formatMarketDisplay(null);
+      renderCrmCards();
+      return;
+    }
 
     const params = new URLSearchParams();
     if (marketId) params.set('marketId', marketId);
@@ -247,6 +260,8 @@
   function getCardHeaderClass(entryMode, session) {
     if (session === 'CLOSE' || entryMode === 'CLOSE' || entryMode === 'CLOSEPAN') return 'close';
     if (entryMode === 'OPEN') return 'open';
+    if (entryMode === 'CYCLE') return 'cycle';
+    if (entryMode === 'CHOKADA') return 'chokada';
     if (entryMode === 'JODI' || entryMode === 'BERIZ' || entryMode === 'FARAK') return 'jodi';
     return 'pan';
   }
@@ -598,6 +613,13 @@
 
   async function loadExposure() {
     const marketId = document.getElementById('exp-market').value;
+    if (!marketId) {
+      clearEl(document.getElementById('exposure-summary-strip'));
+      clearEl(document.getElementById('exp-ank-body'));
+      clearEl(document.getElementById('exp-panna-risk-body'));
+      clearEl(document.getElementById('jodi-matrix'));
+      return;
+    }
     const session = document.getElementById('exp-session').value;
     const ankCap = document.getElementById('exp-ank-cap').value || 0;
     const jodiCap = document.getElementById('exp-jodi-cap').value || 0;
@@ -1081,35 +1103,42 @@
   function getAutoBoxLength() {
     const m = state.activeMode;
     if (m === 'OPEN' || m === 'CLOSE' || m === 'BERIZ' || m === 'FARAK') return 1;
-    if (m === 'JODI') return 2;
+    if (m === 'JODI' || m === 'CHOKADA') return 2;
     if (m === 'CUT') return 3;
     if (m === 'OPEN_PAN' || m === 'CLOSE_PAN') return state.pannaFilter ? 0 : 3;
-    if (m === 'CHOKADA') return 4;
     return 0;
   }
 
   function renderNumberChips() {
     const bar = document.getElementById('crm-chip-bar');
+    bar.classList.add('hidden');
     clearEl(bar);
+    const sub = document.getElementById('crm-num1-sub');
     if (state.numberChips.length === 0) {
-      bar.classList.add('hidden');
-      return;
+      sub.textContent = 'NUMBER';
+    } else {
+      sub.textContent = `NUMBER : ${state.numberChips.join(', ')}`;
     }
-    bar.classList.remove('hidden');
-    state.numberChips.forEach((num, idx) => {
-      bar.appendChild(
-        el('span', {
-          className: 'num-chip',
-          title: 'Click to remove',
-          textContent: `${num} ×`,
-          onClick: () => {
-            state.numberChips.splice(idx, 1);
-            renderNumberChips();
-            updateExpandPreview();
-          },
-        })
-      );
-    });
+  }
+
+  function selectEntryMode(mode) {
+    const pill = document.querySelector(`.mode-pill[data-mode="${mode}"]`);
+    if (!pill) return;
+    state.activeMode = mode;
+    state.numberChips = [];
+    document.getElementById('crm-number').value = '';
+    document.getElementById('crm-number-2').value = '';
+    renderNumberChips();
+    document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p === pill));
+    const radio = pill.querySelector('input[type="radio"]');
+    if (radio) radio.checked = true;
+    syncModeUi();
+    updateExpandPreview();
+    if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
+      document.getElementById('dual-left-num').focus();
+    } else {
+      document.getElementById('crm-number').focus();
+    }
   }
 
   function syncModeUi() {
@@ -1235,6 +1264,14 @@
     }
 
     box.classList.remove('hidden');
+    if (m === 'CHOKADA') {
+      const tokens = combinedNum ? combinedNum.split(/[\s,;]+/).filter(Boolean) : [];
+      const exactTotal = amt > 0 ? amt * Math.max(1, tokens.length) : 0;
+      box.textContent = amt > 0
+        ? `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] | Total: ${fmtMoney(exactTotal)} (Exact 1x)`
+        : `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] — Enter Amount`;
+      return;
+    }
     box.textContent = amt > 0
       ? `Mode: ${m.replace('_', ' ')} (${sessTxt})${filterTxt} | Numbers: [${combinedNum || 'ALL'}] @ ${fmtMoney(amt)} per number`
       : `Mode: ${m.replace('_', ' ')} (${sessTxt})${filterTxt} | Numbers: [${combinedNum}] — Enter Amount or keep typing next number`;
@@ -1337,23 +1374,50 @@
 
     // 13 Mode Radio Pills
     document.querySelectorAll('.mode-pill').forEach((pill) => {
-      pill.addEventListener('click', () => {
-        state.activeMode = pill.dataset.mode;
-        state.numberChips = [];
-        document.getElementById('crm-number').value = '';
-        document.getElementById('crm-number-2').value = '';
-        renderNumberChips();
-        document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p === pill));
-        const radio = pill.querySelector('input[type="radio"]');
-        if (radio) radio.checked = true;
-        syncModeUi();
-        updateExpandPreview();
-        if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
-          document.getElementById('dual-left-num').focus();
-        } else {
-          document.getElementById('crm-number').focus();
-        }
-      });
+      pill.addEventListener('click', () => selectEntryMode(pill.dataset.mode));
+    });
+
+    // Global Keyboard Shortcuts for Entry Modes (only when Dashboard is active)
+    const MODE_SHORTCUTS = {
+      o: 'OPEN',
+      j: 'JODI',
+      h: 'CHOKADA',
+      y: 'CYCLE',
+      t: 'CUT',
+      r: 'RUNNING_PAN',
+      s: 'SARAL_PAN',
+      u: 'ULTA_PAN',
+      b: 'BERIZ',
+      f: 'FARAK',
+      p: 'OPEN_PAN',
+      l: 'CLOSE_PAN',
+      c: 'CLOSE',
+    };
+    const NUMERIC_INPUT_IDS = new Set([
+      'crm-number', 'crm-number-2', 'crm-amount',
+      'dual-left-num', 'dual-left-amt', 'dual-right-num', 'dual-right-amt',
+    ]);
+    document.addEventListener('keydown', (e) => {
+      if (!state.authenticated || state.currentTab !== 'dashboard') return;
+      if (!document.getElementById('card-edit-modal').classList.contains('hidden')) return;
+      if (!document.getElementById('user-action-modal').classList.contains('hidden')) return;
+
+      const key = String(e.key || '').toLowerCase();
+      const targetMode = MODE_SHORTCUTS[key];
+      if (!targetMode) return;
+
+      const activeId = document.activeElement?.id || '';
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const isCtrlJ = (e.ctrlKey || e.metaKey) && key === 'j';
+      const isAltCombo = e.altKey && !e.ctrlKey && !e.metaKey;
+      const isBareKeyAllowed = !e.ctrlKey && !e.metaKey && !e.altKey && (
+        NUMERIC_INPUT_IDS.has(activeId) || !['input', 'textarea', 'select'].includes(tag)
+      );
+
+      if (isCtrlJ || isAltCombo || isBareKeyAllowed) {
+        e.preventDefault();
+        selectEntryMode(targetMode);
+      }
     });
 
     // SP / DP / TP Sub-pills
@@ -1421,9 +1485,7 @@
         const digitsOnly = e.target.value.replace(/\D/g, '');
         if (digitsOnly.length >= autoLen) {
           const chipVal = digitsOnly.slice(0, autoLen);
-          if (!state.numberChips.includes(chipVal)) {
-            state.numberChips.push(chipVal);
-          }
+          state.numberChips.push(chipVal);
           e.target.value = digitsOnly.slice(autoLen);
           renderNumberChips();
         } else if (e.target.value !== digitsOnly) {
@@ -1438,7 +1500,7 @@
         state.numberChips.pop();
         renderNumberChips();
         updateExpandPreview();
-      } else if (e.key === 'Enter' && !e.target.value && state.numberChips.length > 0) {
+      } else if (e.key === 'Enter' && (!e.target.value || state.numberChips.length > 0)) {
         e.preventDefault();
         document.getElementById('crm-amount').focus();
       }

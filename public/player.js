@@ -184,6 +184,7 @@
     const sel = document.getElementById('pb-market');
     const prev = sel.value;
     clearEl(sel);
+    sel.appendChild(el('option', { value: '', textContent: '-- Select Market --' }));
     for (const m of snap.markets) {
       sel.appendChild(el('option', {
         value: m.id,
@@ -191,6 +192,7 @@
       }));
     }
     if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+    else sel.value = '';
 
     // My Bids table
     const bBody = document.getElementById('player-bids-body');

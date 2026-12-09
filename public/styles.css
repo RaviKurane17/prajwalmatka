@@ -1059,7 +1059,40 @@ code {
 .crm-card-head.pan { background: #fce7f3; color: #831843; }
 .crm-card-head.open { background: #22d3ee; color: #0f172a; }
 .crm-card-head.jodi { background: #f1f5f9; color: #0f172a; }
+.crm-card-head.cycle { background: #1d4ed8; color: #ffffff; }
+.crm-card-head.chokada { background: #fed7aa; color: #7c2d12; }
 .crm-card-head.close { background: #fef08a; color: #713f12; }
+
+.num-bottom-strip {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.shortcut-strip {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  border-radius: 5px;
+  padding: 5px 10px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.shortcut-strip kbd {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 11px;
+  color: var(--blue);
+  font-weight: 700;
+}
 
 .crm-card-body {
   padding: 10px 8px;

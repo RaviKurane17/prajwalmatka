@@ -87,7 +87,7 @@
           <div class="crm-row-6">
             <div class="field">
               <label for="crm-agent-code">AGENT ID</label>
-              <input id="crm-agent-code" type="text" value="098" placeholder="098" list="agent-code-list" />
+              <input id="crm-agent-code" type="text" value="" placeholder="Select / Enter Agent ID" list="agent-code-list" />
               <datalist id="agent-code-list"></datalist>
             </div>
             <div class="field">
@@ -145,6 +145,22 @@
               </select>
             </div>
           </div>
+          <div class="shortcut-strip" title="Keyboard shortcuts for quick mode switching">
+            <span><strong>Shortcuts:</strong></span>
+            <span><kbd>O</kbd> Open</span>
+            <span><kbd>J</kbd> / <kbd>Ctrl+J</kbd> Jodi</span>
+            <span><kbd>H</kbd> Chokada</span>
+            <span><kbd>Y</kbd> Cycle</span>
+            <span><kbd>T</kbd> Cut</span>
+            <span><kbd>R</kbd> Running</span>
+            <span><kbd>S</kbd> Saral</span>
+            <span><kbd>U</kbd> Ulta</span>
+            <span><kbd>B</kbd> Beriz</span>
+            <span><kbd>F</kbd> Farak</span>
+            <span><kbd>P</kbd> OpenPan</span>
+            <span><kbd>L</kbd> ClosePan</span>
+            <span><kbd>C</kbd> Close</span>
+          </div>
 
           <!-- Row 3: Entry Inputs -->
           <form id="crm-entry-form" class="crm-entry-row">
@@ -153,10 +169,10 @@
               <div class="field" style="min-width:200px; flex:1.15;">
                 <label id="crm-num1-label" for="crm-number">ENTER NUMBER</label>
                 <div id="crm-chip-bar" class="num-chips-strip hidden"></div>
-                <input id="crm-number" type="text" placeholder="Enter number (auto-adds next box)" autocomplete="off" />
-                <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:2px;">
-                  <span id="crm-num1-sub" class="muted">NUMBER</span>
-                  <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;">DELETE</button>
+                <input id="crm-number" type="text" placeholder="Number" autocomplete="off" />
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
+                  <span id="crm-num1-sub" class="num-bottom-strip">NUMBER</span>
+                  <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;flex-shrink:0;">DELETE</button>
                 </div>
               </div>
               <div id="crm-number2-wrap" class="field hidden" style="min-width:170px; flex:0.9;">
@@ -249,7 +265,7 @@
           <form id="dr-filter-form" class="dr-filter-row">
             <div class="field">
               <label for="dr-agent-code">AGENT CODE</label>
-              <input id="dr-agent-code" type="text" value="098" placeholder="Agent Code" list="agent-code-list" required />
+              <input id="dr-agent-code" type="text" value="" placeholder="Select / Enter Agent Code" list="agent-code-list" required />
             </div>
             <div class="field">
               <label for="dr-agent-name">AGENT NAME</label>
