@@ -1323,12 +1323,13 @@
     }
 
     box.classList.remove('hidden');
-    if (m === 'CHOKADA') {
+    if (m === 'CHOKADA' || m === 'JODI') {
       const tokens = combinedNum ? combinedNum.split(/[\s,;]+/).filter(Boolean) : [];
       const total4x = amt > 0 ? amt * 4 * Math.max(1, tokens.length) : 0;
+      const modeName = m === 'CHOKADA' ? 'CHOKADA' : 'JODI';
       box.textContent = amt > 0
-        ? `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] | Total: ${fmtMoney(total4x)} (4x × ${fmtMoney(amt)})`
-        : `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] — Enter Amount (4x)`;
+        ? `Mode: ${modeName} (${sessTxt}) | Numbers: [${combinedNum}] | Total: ${fmtMoney(total4x)} (4x × ${fmtMoney(amt)})`
+        : `Mode: ${modeName} (${sessTxt}) | Numbers: [${combinedNum}] — Enter Amount (4x)`;
       return;
     }
     box.textContent = amt > 0

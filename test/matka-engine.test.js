@@ -607,6 +607,11 @@ test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and 
   const cyc9 = engine.expandCrmEntry({ mode: 'CYCLE', numberInput: '123456789', amount: 10, panSession: 'OPEN' });
   assert.ok(cyc9.items.length > 50);
 
+  const jodi4x = engine.expandCrmEntry({ mode: 'JODI', numberInput: '25', amount: 10 });
+  assert.equal(jodi4x.items.length, 1);
+  assert.equal(jodi4x.items[0].number, '25');
+  assert.equal(jodi4x.items[0].amount, 40);
+
   const explicitJodiRes = engine.computeMarketResultNumbers('170', null, '82');
   assert.equal(explicitJodiRes.jodi, '82');
   assert.equal(explicitJodiRes.closeAnk, '2');
