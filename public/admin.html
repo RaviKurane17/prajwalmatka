@@ -146,25 +146,69 @@
             </div>
           </div>
 
-          <!-- Row 3: Number, Number 2 (Running Pan), Amount, Submit, Save Msg -->
+          <!-- Row 3: Entry Inputs -->
           <form id="crm-entry-form" class="crm-entry-row">
-            <div class="field" style="min-width:190px; flex:1.1;">
-              <label for="crm-number">ENTER NUMBER</label>
-              <input id="crm-number" type="text" placeholder="e.g. 249, 690 (or 1234 for Chokada)" autocomplete="off" />
-              <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:2px;">
-                <span class="muted">NUMBER</span>
-                <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;">DELETE</button>
+            <!-- Standard / Auto-Box / Running Pan / Cycle Inputs -->
+            <div id="crm-standard-inputs" style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; flex:1;">
+              <div class="field" style="min-width:200px; flex:1.15;">
+                <label id="crm-num1-label" for="crm-number">ENTER NUMBER</label>
+                <div id="crm-chip-bar" class="num-chips-strip hidden"></div>
+                <input id="crm-number" type="text" placeholder="Enter number (auto-adds next box)" autocomplete="off" />
+                <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:2px;">
+                  <span id="crm-num1-sub" class="muted">NUMBER</span>
+                  <button type="button" id="crm-clear-num-btn" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;padding:0;font-size:11px;">DELETE</button>
+                </div>
+              </div>
+              <div id="crm-number2-wrap" class="field hidden" style="min-width:170px; flex:0.9;">
+                <label id="crm-num2-label" for="crm-number-2">ENTER ANOTHER NUMBER</label>
+                <input id="crm-number-2" type="text" maxlength="3" placeholder="Number 2" autocomplete="off" />
+                <div id="crm-num2-sub" style="font-size:11px; margin-top:2px;" class="muted">END PANNA (SMALL → BIGGER)</div>
+              </div>
+              <div class="field" style="min-width:150px; flex:0.8;">
+                <label for="crm-amount">ENTER AMOUNT</label>
+                <input id="crm-amount" type="number" min="1" step="1" placeholder="Amount" />
               </div>
             </div>
-            <div id="crm-number2-wrap" class="field hidden" style="min-width:170px; flex:0.9;">
-              <label for="crm-number-2">ENTER ANOTHER NUMBER</label>
-              <input id="crm-number-2" type="text" maxlength="3" placeholder="Number 2" autocomplete="off" />
-              <div style="font-size:11px; margin-top:2px;" class="muted">END PANNA (SMALL → BIGGER)</div>
+
+            <!-- Dual-Pair Inputs for ULTA PAN & SARAL PAN (exact screenshot layout) -->
+            <div id="crm-dual-inputs" class="dual-pair-row hidden" style="flex:1;">
+              <div class="dual-pair-group">
+                <div class="dual-pair-inputs">
+                  <div class="field">
+                    <label id="dual-left-num-label" for="dual-left-num">GUNULE</label>
+                    <input id="dual-left-num" type="text" placeholder="Number" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="dual-left-amt">AMOUNT</label>
+                    <input id="dual-left-amt" type="number" min="1" step="1" placeholder="Amount" />
+                  </div>
+                </div>
+                <div class="dual-pair-footer">
+                  <span id="dual-left-foot-num">GUNULE</span>
+                  <span>AMOUNT</span>
+                  <button type="button" id="dual-left-del" class="dual-del-btn">DELETE</button>
+                </div>
+              </div>
+
+              <div class="dual-pair-group">
+                <div class="dual-pair-inputs">
+                  <div class="field">
+                    <label id="dual-right-num-label" for="dual-right-num">ULTA-PAN</label>
+                    <input id="dual-right-num" type="text" placeholder="Number" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="dual-right-amt">AMOUNT</label>
+                    <input id="dual-right-amt" type="number" min="1" step="1" placeholder="Amount" />
+                  </div>
+                </div>
+                <div class="dual-pair-footer">
+                  <span id="dual-right-foot-num">ULTA-PAN</span>
+                  <span>AMOUNT</span>
+                  <button type="button" id="dual-right-del" class="dual-del-btn">DELETE</button>
+                </div>
+              </div>
             </div>
-            <div class="field" style="min-width:150px; flex:0.8;">
-              <label for="crm-amount">ENTER AMOUNT</label>
-              <input id="crm-amount" type="number" min="1" step="1" placeholder="Amount" />
-            </div>
+
             <button type="submit" class="btn btn-green" style="height:38px;">SUBMIT</button>
             <button type="button" id="crm-save-msg-btn" class="btn btn-blue" style="height:38px;">SAVE MSG</button>
           </form>
@@ -275,13 +319,17 @@
                   <input id="res-date" type="date" required />
                 </div>
               </div>
-              <div class="two-col-tight">
+              <div class="three-col-tight">
                 <div class="field">
-                  <label for="res-open-panna">OPEN PANNA (3 Digits)</label>
+                  <label for="res-open-panna">OPEN PANNA (***)</label>
                   <input id="res-open-panna" type="text" maxlength="3" placeholder="e.g. 170" required />
                 </div>
                 <div class="field">
-                  <label for="res-close-panna">CLOSE PANNA (Optional 3 Digits)</label>
+                  <label for="res-jodi">JODI (**)</label>
+                  <input id="res-jodi" type="text" maxlength="2" placeholder="e.g. 82" />
+                </div>
+                <div class="field">
+                  <label for="res-close-panna">CLOSE PANNA (***)</label>
                   <input id="res-close-panna" type="text" maxlength="3" placeholder="e.g. 589" />
                 </div>
               </div>

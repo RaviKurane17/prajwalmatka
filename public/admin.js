@@ -16,6 +16,7 @@
     currentTab: 'dashboard',
     activeMode: 'OPEN_PAN',
     pannaFilter: '',
+    numberChips: [],
     pollTimer: null,
   };
 
@@ -437,6 +438,7 @@
             document.getElementById('res-market').value = r.marketId;
             document.getElementById('res-date').value = r.resultDate;
             document.getElementById('res-open-panna').value = r.openPanna || '';
+            document.getElementById('res-jodi').value = r.jodi || '';
             document.getElementById('res-close-panna').value = r.closePanna || '';
             updateResultFormatPreview();
           },
@@ -472,26 +474,35 @@
     }
   }
 
-  function updateResultFormatPreview() {
+  function updateResultFormatPreview(autoFillJodi = false) {
     const op = document.getElementById('res-open-panna').value.trim();
     const cp = document.getElementById('res-close-panna').value.trim();
+    const jodiInput = document.getElementById('res-jodi');
     const helper = document.getElementById('res-panna-helper');
 
     const opInfo = analyzeThreeDigits(op);
     const cpInfo = analyzeThreeDigits(cp);
-    if (!opInfo && !cpInfo) {
-      helper.textContent = 'Result Preview: ***/***(**) — Enter 3-digit Open Panna (and optional Close Panna).';
+    if (autoFillJodi && opInfo && cpInfo) {
+      jodiInput.value = `${opInfo.ank}${cpInfo.ank}`;
+    } else if (autoFillJodi && opInfo && !cp && !jodiInput.dataset.manual) {
+      jodiInput.value = '';
+    }
+
+    const jodiVal = jodiInput.value.trim();
+    if (!opInfo && !cpInfo && !jodiVal) {
+      helper.textContent = 'Result Preview: ***/***(**) — Enter Open Panna, Jodi, and Close Panna.';
       return;
     }
 
     const opStr = opInfo ? opInfo.canonical : '***';
     const cpStr = cpInfo ? cpInfo.canonical : '***';
-    const oa = opInfo ? opInfo.ank : '*';
-    const ca = cpInfo ? cpInfo.ank : '*';
+    const jodiStr = /^[0-9]{2}$/.test(jodiVal)
+      ? jodiVal
+      : (opInfo && cpInfo ? `${opInfo.ank}${cpInfo.ank}` : `${opInfo ? opInfo.ank : '*'}${cpInfo ? cpInfo.ank : '*'}`);
     const warn = (opInfo && !opInfo.isCanonical) || (cpInfo && !cpInfo.isCanonical)
       ? ' (Will auto-check Matka canonical order 1..9,0)'
       : '';
-    helper.textContent = `Result Preview: ${opStr}/${cpStr}(${oa}${ca})${warn}`;
+    helper.textContent = `Result Preview: ${opStr}/${cpStr}(${jodiStr})${warn}`;
   }
 
   function renderMarketsBoard() {
@@ -983,63 +994,166 @@
     }
   }
 
-  function syncModeUi() {
-    const isRunning = state.activeMode === 'RUNNING_PAN';
-    const wrap2 = document.getElementById('crm-number2-wrap');
-    const num1 = document.getElementById('crm-number');
-    const num2 = document.getElementById('crm-number-2');
-    const sessSel = document.getElementById('crm-pan-session');
+  function getAutoBoxLength() {
+    const m = state.activeMode;
+    if (m === 'OPEN' || m === 'CLOSE' || m === 'BERIZ' || m === 'FARAK') return 1;
+    if (m === 'JODI') return 2;
+    if (m === 'CUT') return 3;
+    if (m === 'OPEN_PAN' || m === 'CLOSE_PAN') return state.pannaFilter ? 0 : 3;
+    if (m === 'CHOKADA') return 4;
+    return 0;
+  }
 
-    wrap2.classList.toggle('hidden', !isRunning);
-    if (isRunning) {
-      num1.setAttribute('maxlength', '3');
-      num1.placeholder = 'Start Panna (3 digits)';
-      num2.placeholder = 'Number 2 (3 digits)';
+  function renderNumberChips() {
+    const bar = document.getElementById('crm-chip-bar');
+    clearEl(bar);
+    if (state.numberChips.length === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    state.numberChips.forEach((num, idx) => {
+      bar.appendChild(
+        el('span', {
+          className: 'num-chip',
+          title: 'Click to remove',
+          textContent: `${num} ×`,
+          onClick: () => {
+            state.numberChips.splice(idx, 1);
+            renderNumberChips();
+            updateExpandPreview();
+          },
+        })
+      );
+    });
+  }
+
+  function syncModeUi() {
+    const m = state.activeMode;
+    const isDual = m === 'ULTA_PAN' || m === 'SARAL_PAN';
+    const isRunning = m === 'RUNNING_PAN';
+    const isCycle = m === 'CYCLE';
+
+    document.getElementById('crm-standard-inputs').classList.toggle('hidden', isDual);
+    document.getElementById('crm-dual-inputs').classList.toggle('hidden', !isDual);
+
+    if (isDual) {
+      state.numberChips = [];
+      renderNumberChips();
+      const leftLabel = m === 'ULTA_PAN' ? 'GUNULE' : 'SARAL-PAN';
+      const rightLabel = m === 'ULTA_PAN' ? 'ULTA-PAN' : 'GUNULE';
+      document.getElementById('dual-left-num-label').textContent = leftLabel;
+      document.getElementById('dual-left-foot-num').textContent = leftLabel;
+      document.getElementById('dual-right-num-label').textContent = rightLabel;
+      document.getElementById('dual-right-foot-num').textContent = rightLabel;
+      document.getElementById('dual-left-num').placeholder = leftLabel;
+      document.getElementById('dual-right-num').placeholder = rightLabel;
     } else {
-      num1.removeAttribute('maxlength');
-      num1.placeholder = 'e.g. 249, 690 (or 1234 for Chokada)';
-      num2.value = '';
+      const wrap2 = document.getElementById('crm-number2-wrap');
+      const num1 = document.getElementById('crm-number');
+      const num2 = document.getElementById('crm-number-2');
+      const num1Label = document.getElementById('crm-num1-label');
+      const num2Label = document.getElementById('crm-num2-label');
+      const num2Sub = document.getElementById('crm-num2-sub');
+
+      wrap2.classList.toggle('hidden', !isRunning && !isCycle);
+      if (isRunning) {
+        num1Label.textContent = 'ENTER NUMBER';
+        num1.setAttribute('maxlength', '3');
+        num1.placeholder = 'Start Panna (3 digits)';
+        num2Label.textContent = 'ENTER ANOTHER NUMBER';
+        num2.setAttribute('maxlength', '3');
+        num2.placeholder = 'Number 2 (3 digits)';
+        num2Sub.textContent = 'END PANNA (SMALL → BIGGER)';
+      } else if (isCycle) {
+        num1Label.textContent = 'NUMBER';
+        num1.setAttribute('maxlength', '2');
+        num1.placeholder = 'Open Cycle (2 digits)';
+        num2Label.textContent = 'CLOSE NO.';
+        num2.setAttribute('maxlength', '2');
+        num2.placeholder = 'Close No. (optional)';
+        num2Sub.textContent = 'CLOSE CYCLE NO.';
+      } else {
+        num1Label.textContent = 'ENTER NUMBER';
+        const autoLen = getAutoBoxLength();
+        if (autoLen > 0) {
+          num1.setAttribute('maxlength', String(autoLen));
+          num1.placeholder = `Type ${autoLen}-digit no. (auto-adds next)`;
+        } else {
+          num1.removeAttribute('maxlength');
+          num1.placeholder = 'Enter Ank or 3-digit Panna';
+        }
+        num2.value = '';
+      }
     }
 
-    if (state.activeMode === 'CLOSE_PAN' || state.activeMode === 'CLOSE') {
+    const sessSel = document.getElementById('crm-pan-session');
+    if (m === 'CLOSE_PAN' || m === 'CLOSE') {
       sessSel.value = 'CLOSE';
-    } else if (state.activeMode === 'OPEN_PAN' || state.activeMode === 'OPEN') {
+    } else if (m === 'OPEN_PAN' || m === 'OPEN') {
       sessSel.value = 'OPEN';
     }
   }
 
   function updateExpandPreview() {
     const box = document.getElementById('crm-expand-preview');
-    const num = document.getElementById('crm-number').value.trim();
+    const m = state.activeMode;
+    const sessTxt = document.getElementById('crm-pan-session').value;
+    const filterTxt = state.pannaFilter ? ` [${state.pannaFilter}]` : '';
+
+    if (m === 'ULTA_PAN' || m === 'SARAL_PAN') {
+      const lNum = document.getElementById('dual-left-num').value.trim();
+      const lAmt = Number(document.getElementById('dual-left-amt').value || 0);
+      const rNum = document.getElementById('dual-right-num').value.trim();
+      const rAmt = Number(document.getElementById('dual-right-amt').value || 0);
+      if (!lNum && !rNum) {
+        box.classList.add('hidden');
+        return;
+      }
+      const lLabel = m === 'ULTA_PAN' ? 'GUNULE' : 'SARAL-PAN';
+      const rLabel = m === 'ULTA_PAN' ? 'ULTA-PAN' : 'GUNULE';
+      const parts = [];
+      if (lNum) parts.push(`${lLabel}: ${lNum}${lAmt > 0 ? ` @ ${fmtMoney(lAmt)}` : ''}`);
+      if (rNum) parts.push(`${rLabel}: ${rNum}${rAmt > 0 ? ` @ ${fmtMoney(rAmt)}` : ''}`);
+      box.classList.remove('hidden');
+      box.textContent = `Mode: ${m.replace('_', ' ')} (${sessTxt}) | ${parts.join('  +  ')}`;
+      return;
+    }
+
+    const typed = document.getElementById('crm-number').value.trim();
+    const combinedNum = [...state.numberChips, typed].filter(Boolean).join(', ');
     const num2 = document.getElementById('crm-number-2').value.trim();
     const amt = Number(document.getElementById('crm-amount').value || 0);
-    if (!num && !num2 && state.activeMode !== 'RUNNING_PAN') {
+    if (!combinedNum && !num2 && m !== 'RUNNING_PAN') {
       box.classList.add('hidden');
       return;
     }
-    const modeLabel = state.activeMode.replace('_', ' ');
-    const filterTxt = state.pannaFilter ? ` [${state.pannaFilter}]` : '';
-    const sessTxt = document.getElementById('crm-pan-session').value;
 
-    if (state.activeMode === 'RUNNING_PAN') {
-      if (/^[0-9]{3}$/.test(num) && /^[0-9]{3}$/.test(num2)) {
-        const p1 = analyzeThreeDigits(num).canonical;
+    if (m === 'RUNNING_PAN') {
+      if (/^[0-9]{3}$/.test(typed) && /^[0-9]{3}$/.test(num2)) {
+        const p1 = analyzeThreeDigits(typed).canonical;
         const p2 = analyzeThreeDigits(num2).canonical;
         box.classList.remove('hidden');
         box.textContent = `Mode: RUNNING PAN (${sessTxt})${filterTxt} | Range: ${p1} → ${p2}${amt > 0 ? ` @ ${fmtMoney(amt)} per Panna` : ' | Enter Amount'}`;
         return;
       }
-      if (/^[0-9]{3}$/.test(num) && !num2) {
+      if (/^[0-9]{3}$/.test(typed) && !num2) {
         box.classList.remove('hidden');
-        box.textContent = `Mode: RUNNING PAN (${sessTxt}) | Start: ${analyzeThreeDigits(num).canonical} → Enter 3 digits in Number 2`;
+        box.textContent = `Mode: RUNNING PAN (${sessTxt}) | Start: ${analyzeThreeDigits(typed).canonical} → Enter 3 digits in Number 2`;
         return;
       }
     }
 
+    if (m === 'CYCLE') {
+      box.classList.remove('hidden');
+      box.textContent = `Mode: CYCLE | Open No: ${typed || '-'} | Close No: ${num2 || '-'}${amt > 0 ? ` @ ${fmtMoney(amt)} per Panna` : ' | Enter Amount'}`;
+      return;
+    }
+
     box.classList.remove('hidden');
     box.textContent = amt > 0
-      ? `Mode: ${modeLabel} (${sessTxt})${filterTxt} | Input: "${num || 'ALL'}" @ ${fmtMoney(amt)} per number`
-      : `Mode: ${modeLabel} (${sessTxt})${filterTxt} | Enter Amount and click SUBMIT`;
+      ? `Mode: ${m.replace('_', ' ')} (${sessTxt})${filterTxt} | Numbers: [${combinedNum || 'ALL'}] @ ${fmtMoney(amt)} per number`
+      : `Mode: ${m.replace('_', ' ')} (${sessTxt})${filterTxt} | Numbers: [${combinedNum}] — Enter Amount or keep typing next number`;
   }
 
   function startRealtimeSync() {
@@ -1062,6 +1176,7 @@
     document.getElementById('pay-date').value = todayStr();
     document.getElementById('dr-date').value = todayStr();
     document.getElementById('res-date').value = todayStr();
+    syncModeUi();
 
     document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
     document.getElementById('menu-close-btn').addEventListener('click', closeDrawer);
@@ -1140,12 +1255,20 @@
     document.querySelectorAll('.mode-pill').forEach((pill) => {
       pill.addEventListener('click', () => {
         state.activeMode = pill.dataset.mode;
+        state.numberChips = [];
+        document.getElementById('crm-number').value = '';
+        document.getElementById('crm-number-2').value = '';
+        renderNumberChips();
         document.querySelectorAll('.mode-pill').forEach((p) => p.classList.toggle('active', p === pill));
         const radio = pill.querySelector('input[type="radio"]');
         if (radio) radio.checked = true;
         syncModeUi();
         updateExpandPreview();
-        document.getElementById('crm-number').focus();
+        if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
+          document.getElementById('dual-left-num').focus();
+        } else {
+          document.getElementById('crm-number').focus();
+        }
       });
     });
 
@@ -1155,6 +1278,7 @@
         const pf = btn.dataset.pfilter;
         state.pannaFilter = state.pannaFilter === pf ? '' : pf;
         document.querySelectorAll('.sub-pill').forEach((b) => b.classList.toggle('active', b.dataset.pfilter === state.pannaFilter));
+        syncModeUi();
         updateExpandPreview();
       });
     });
@@ -1162,14 +1286,35 @@
     document.getElementById('crm-pan-session').addEventListener('change', updateExpandPreview);
 
     document.getElementById('crm-clear-num-btn').addEventListener('click', () => {
+      state.numberChips = [];
+      renderNumberChips();
       document.getElementById('crm-number').value = '';
       document.getElementById('crm-number-2').value = '';
       updateExpandPreview();
       document.getElementById('crm-number').focus();
     });
 
+    document.getElementById('dual-left-del').addEventListener('click', () => {
+      document.getElementById('dual-left-num').value = '';
+      document.getElementById('dual-left-amt').value = '';
+      updateExpandPreview();
+      document.getElementById('dual-left-num').focus();
+    });
+
+    document.getElementById('dual-right-del').addEventListener('click', () => {
+      document.getElementById('dual-right-num').value = '';
+      document.getElementById('dual-right-amt').value = '';
+      updateExpandPreview();
+      document.getElementById('dual-right-num').focus();
+    });
+
+    ['dual-left-num', 'dual-left-amt', 'dual-right-num', 'dual-right-amt'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', updateExpandPreview);
+    });
+
     document.getElementById('crm-number').addEventListener('input', (e) => {
-      if (state.activeMode === 'RUNNING_PAN') {
+      const m = state.activeMode;
+      if (m === 'RUNNING_PAN') {
         const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
         if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
         updateExpandPreview();
@@ -1178,14 +1323,56 @@
         }
         return;
       }
+      if (m === 'CYCLE') {
+        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 2);
+        if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
+        updateExpandPreview();
+        if (digitsOnly.length === 2) {
+          document.getElementById('crm-number-2').focus();
+        }
+        return;
+      }
+      const autoLen = getAutoBoxLength();
+      if (autoLen > 0) {
+        const digitsOnly = e.target.value.replace(/\D/g, '');
+        if (digitsOnly.length >= autoLen) {
+          const chipVal = digitsOnly.slice(0, autoLen);
+          if (!state.numberChips.includes(chipVal)) {
+            state.numberChips.push(chipVal);
+          }
+          e.target.value = digitsOnly.slice(autoLen);
+          renderNumberChips();
+        } else if (e.target.value !== digitsOnly) {
+          e.target.value = digitsOnly;
+        }
+      }
       updateExpandPreview();
     });
 
+    document.getElementById('crm-number').addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !e.target.value && state.numberChips.length > 0) {
+        state.numberChips.pop();
+        renderNumberChips();
+        updateExpandPreview();
+      } else if (e.key === 'Enter' && !e.target.value && state.numberChips.length > 0) {
+        e.preventDefault();
+        document.getElementById('crm-amount').focus();
+      }
+    });
+
     document.getElementById('crm-number-2').addEventListener('input', (e) => {
-      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
+      const targetLen = state.activeMode === 'CYCLE' ? 2 : 3;
+      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, targetLen);
       if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
       updateExpandPreview();
-      if (digitsOnly.length === 3) {
+      if (digitsOnly.length === targetLen) {
+        document.getElementById('crm-amount').focus();
+      }
+    });
+
+    document.getElementById('crm-number-2').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.target.value) {
+        e.preventDefault();
         document.getElementById('crm-amount').focus();
       }
     });
@@ -1199,23 +1386,66 @@
         const agent = lookupAgentByCode(agentCode);
         const msgSel = document.getElementById('crm-msg-no').value;
         const panSession = document.getElementById('crm-pan-session').value;
+        const marketId = document.getElementById('crm-market').value;
+        const entryDate = document.getElementById('crm-date').value || todayStr();
+        const msgNo = msgSel === 'ALL' ? 'Null' : msgSel;
 
+        if (state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN') {
+          const lNum = document.getElementById('dual-left-num').value.trim();
+          const lAmt = Number(document.getElementById('dual-left-amt').value || 0);
+          const rNum = document.getElementById('dual-right-num').value.trim();
+          const rAmt = Number(document.getElementById('dual-right-amt').value || 0);
+          if (!lNum && !rNum) throw new Error('Enter at least one number pair to submit.');
+
+          const leftMode = state.activeMode === 'ULTA_PAN' ? 'GUNULE' : 'SARAL_PAN';
+          const rightMode = state.activeMode === 'ULTA_PAN' ? 'ULTA_PAN' : 'GUNULE';
+          let submittedCount = 0;
+
+          if (lNum) {
+            await api('/api/crm/cards', {
+              method: 'POST',
+              body: { marketId, userId: agent ? agent.id : '', agentCode, entryDate, msgNo, mode: leftMode, numberInput: lNum, amount: lAmt, pannaFilter: state.pannaFilter, panSession },
+            });
+            submittedCount += 1;
+          }
+          if (rNum) {
+            await api('/api/crm/cards', {
+              method: 'POST',
+              body: { marketId, userId: agent ? agent.id : '', agentCode, entryDate, msgNo, mode: rightMode, numberInput: rNum, amount: rAmt, pannaFilter: state.pannaFilter, panSession },
+            });
+            submittedCount += 1;
+          }
+          document.getElementById('dual-left-num').value = '';
+          document.getElementById('dual-left-amt').value = '';
+          document.getElementById('dual-right-num').value = '';
+          document.getElementById('dual-right-amt').value = '';
+          updateExpandPreview();
+          toast(`Submitted ${submittedCount} entry card(s).`);
+          await refreshAllData();
+          document.getElementById('dual-left-num').focus();
+          return;
+        }
+
+        const typed = document.getElementById('crm-number').value.trim();
+        const numberInput = [...state.numberChips, typed].filter(Boolean).join(', ');
         const res = await api('/api/crm/cards', {
           method: 'POST',
           body: {
-            marketId: document.getElementById('crm-market').value,
+            marketId,
             userId: agent ? agent.id : '',
             agentCode,
-            entryDate: document.getElementById('crm-date').value || todayStr(),
-            msgNo: msgSel === 'ALL' ? 'Null' : msgSel,
+            entryDate,
+            msgNo,
             mode: state.activeMode,
-            numberInput: document.getElementById('crm-number').value.trim(),
+            numberInput,
             secondNumberInput: document.getElementById('crm-number-2').value.trim(),
             amount: Number(document.getElementById('crm-amount').value),
             pannaFilter: state.pannaFilter,
             panSession,
           },
         });
+        state.numberChips = [];
+        renderNumberChips();
         document.getElementById('crm-number').value = '';
         document.getElementById('crm-number-2').value = '';
         document.getElementById('crm-amount').value = '';
@@ -1276,8 +1506,18 @@
     document.getElementById('res-open-panna').addEventListener('input', (e) => {
       const clean = e.target.value.replace(/\D/g, '').slice(0, 3);
       if (e.target.value !== clean) e.target.value = clean;
-      updateResultFormatPreview();
+      updateResultFormatPreview(true);
       if (clean.length === 3) {
+        document.getElementById('res-jodi').focus();
+      }
+    });
+
+    document.getElementById('res-jodi').addEventListener('input', (e) => {
+      const clean = e.target.value.replace(/\D/g, '').slice(0, 2);
+      if (e.target.value !== clean) e.target.value = clean;
+      e.target.dataset.manual = clean ? '1' : '';
+      updateResultFormatPreview(false);
+      if (clean.length === 2) {
         document.getElementById('res-close-panna').focus();
       }
     });
@@ -1285,13 +1525,16 @@
     document.getElementById('res-close-panna').addEventListener('input', (e) => {
       const clean = e.target.value.replace(/\D/g, '').slice(0, 3);
       if (e.target.value !== clean) e.target.value = clean;
-      updateResultFormatPreview();
+      if (clean.length === 3) document.getElementById('res-jodi').dataset.manual = '';
+      updateResultFormatPreview(true);
     });
 
     document.getElementById('res-clear-btn').addEventListener('click', () => {
       document.getElementById('res-open-panna').value = '';
+      document.getElementById('res-jodi').value = '';
+      document.getElementById('res-jodi').dataset.manual = '';
       document.getElementById('res-close-panna').value = '';
-      updateResultFormatPreview();
+      updateResultFormatPreview(false);
       document.getElementById('res-open-panna').focus();
     });
 
@@ -1300,16 +1543,19 @@
       const marketId = document.getElementById('res-market').value;
       const resultDate = document.getElementById('res-date').value || todayStr();
       const openPanna = document.getElementById('res-open-panna').value.trim();
+      const jodi = document.getElementById('res-jodi').value.trim();
       const closePanna = document.getElementById('res-close-panna').value.trim();
       try {
         const res = await api('/api/market-results', {
           method: 'POST',
-          body: { marketId, resultDate, openPanna, closePanna },
+          body: { marketId, resultDate, openPanna, closePanna, jodi },
         });
         toast(`Saved Result ${res.display} | Settled ${res.settlement.totalChecked} bets (Payout ${fmtMoney(res.settlement.totalPayout)})`);
         document.getElementById('res-open-panna').value = '';
+        document.getElementById('res-jodi').value = '';
+        document.getElementById('res-jodi').dataset.manual = '';
         document.getElementById('res-close-panna').value = '';
-        updateResultFormatPreview();
+        updateResultFormatPreview(false);
         await refreshAllData();
         await loadDateResults();
       } catch (err) { toast(err.message, 'error'); }

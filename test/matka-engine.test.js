@@ -563,8 +563,24 @@ test('Agent Daily Result Hishob math matches exact screenshot calculation', () =
   assert.equal(report.todayNet, 5785.5);
   assert.equal(report.previousBalance, 18245.5);
   assert.equal(report.grandTotal, 24031);
-  assert.deepEqual(report.paymentRows.map((r) => [r.label, r.winningStake, r.payout]), [
+    assert.deepEqual(report.paymentRows.map((r) => [r.label, r.winningStake, r.payout]), [
     ['ओपन पान', 30, 4200],
     ['क्लोज', 15, 135],
   ]);
+});
+
+test('GUNULE, CYCLE with Close No., and explicit Jodi result calculation work accurately', () => {
+  const g1 = engine.expandCrmEntry({ mode: 'GUNULE', numberInput: '1, 14, 128', amount: 20, panSession: 'OPEN' });
+  assert.equal(g1.items.length, 3);
+  assert.deepEqual(g1.items.map((i) => i.gameType), ['SINGLE', 'JODI', 'SP']);
+
+  const cyc = engine.expandCrmEntry({ mode: 'CYCLE', numberInput: '12', secondNumberInput: '34', amount: 10 });
+  assert.equal(cyc.items.length, 20);
+  assert.equal(cyc.items.filter((i) => i.session === 'OPEN').length, 10);
+  assert.equal(cyc.items.filter((i) => i.session === 'CLOSE').length, 10);
+
+  const explicitJodiRes = engine.computeMarketResultNumbers('170', null, '82');
+  assert.equal(explicitJodiRes.jodi, '82');
+  assert.equal(explicitJodiRes.closeAnk, '2');
+  assert.equal(explicitJodiRes.display, '170 - 82 - xxx');
 });
