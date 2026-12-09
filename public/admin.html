@@ -71,6 +71,7 @@
         <button class="drawer-btn active" data-tab="dashboard">🏠 DASHBOARD</button>
         <button class="drawer-btn" data-tab="daily-result">📰 DAILY RESULT</button>
         <button class="drawer-btn" data-tab="add-payment">🏛 ADD PAYMENT</button>
+        <button class="drawer-btn" id="nav-markets-btn" data-tab="markets">🏁 DECLARE &amp; MARKETS</button>
         <button class="drawer-btn" data-tab="exposure">📊 LOAD &amp; CUTTING</button>
         <button class="drawer-btn" data-tab="users">👥 AGENTS &amp; SUB-USERS</button>
         <button class="drawer-btn" data-tab="rates">⚙ RATES, DB &amp; SECURITY</button>
@@ -248,8 +249,14 @@
             </div>
           </div>
         </div>
+      </section>
 
-        <div class="kpi-grid" id="dashboard-kpis"></div>
+      <!-- DECLARE RESULT & MARKET MANAGEMENT (Separate Admin Tab) -->
+      <section id="tab-markets" class="tab-panel">
+        <div class="section-head">
+          <h2>DECLARE RESULT &amp; MARKETS</h2>
+          <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+        </div>
 
         <div class="two-col">
           <div class="card">

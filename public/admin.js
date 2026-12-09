@@ -137,6 +137,10 @@
     if (subSection) {
       subSection.classList.toggle('hidden', state.user.role !== 'ADMIN');
     }
+    const navMarkets = document.getElementById('nav-markets-btn');
+    if (navMarkets) {
+      navMarkets.classList.toggle('hidden', !(state.user.role === 'ADMIN' || state.user.canDeclareResult));
+    }
   }
 
   function formatMarketDisplay(m) {
@@ -378,7 +382,7 @@
 
     populateDropdowns();
     syncAgentCodeInputs();
-    renderDailyResultSection();
+    renderMarketsBoard();
     renderRatesForm();
     await refreshCrmWorkspace();
 
@@ -388,25 +392,7 @@
     else if (state.currentTab === 'rates') await loadAuditAndChart();
   }
 
-  function renderDailyResultSection() {
-    const s = state.dashboard.summary;
-    const kpiBox = document.getElementById('dashboard-kpis');
-    clearEl(kpiBox);
-    const kpis = [
-      { label: 'Total Collection', value: fmtMoney(s.totalCollection), cls: '' },
-      { label: 'Winning Payout', value: fmtMoney(s.totalPayout), cls: 'red' },
-      { label: 'Net House P/L', value: fmtMoney(s.netHouseProfit), cls: s.netHouseProfit >= 0 ? '' : 'red' },
-      { label: 'Pending Exposure', value: `${fmtMoney(s.pendingVolume)} (${s.pendingCount})`, cls: 'yellow' },
-    ];
-    for (const k of kpis) {
-      kpiBox.appendChild(
-        el('div', { className: `kpi-card ${k.cls}` }, [
-          el('div', { className: 'kpi-label', textContent: k.label }),
-          el('div', { className: 'kpi-value', textContent: k.value }),
-        ])
-      );
-    }
-
+  function renderMarketsBoard() {
     const tbody = document.getElementById('markets-table-body');
     clearEl(tbody);
     for (const m of state.dashboard.markets) {
