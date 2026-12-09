@@ -176,11 +176,15 @@
     const payCode = document.getElementById('pay-agent-code').value;
     const foundPay = lookupAgentByCode(payCode);
     document.getElementById('pay-agent-name').value = foundPay ? foundPay.name : '';
+
+    const drCode = document.getElementById('dr-agent-code').value;
+    const foundDr = lookupAgentByCode(drCode);
+    document.getElementById('dr-agent-name').value = foundDr ? foundDr.name : '';
   }
 
   function populateDropdowns() {
     const markets = state.dashboard?.markets || [];
-    for (const id of ['crm-market', 'res-market', 'exp-market', 'pay-market']) {
+    for (const id of ['crm-market', 'dr-market', 'res-market', 'exp-market', 'pay-market']) {
       const sel = document.getElementById(id);
       const prev = sel.value;
       clearEl(sel);
@@ -761,6 +765,109 @@
     }
   }
 
+  function fmtDec(val) {
+    return Number(val || 0).toFixed(2);
+  }
+
+  async function loadDailyResultReport() {
+    const agentCode = document.getElementById('dr-agent-code').value.trim();
+    const marketId = document.getElementById('dr-market').value;
+    const entryDate = document.getElementById('dr-date').value || todayStr();
+
+    const params = new URLSearchParams({ agentCode, marketId, date: entryDate });
+    const res = await api(`/api/daily-result?${params.toString()}`);
+    const r = res.report;
+
+    document.getElementById('dr-report-wrap').classList.remove('hidden');
+    document.getElementById('dr-report-header').textContent = r.headerText;
+
+    // 1. Left Table: पेमेंट
+    const pBody = document.getElementById('dr-payment-body');
+    clearEl(pBody);
+    if (r.paymentRows.length === 0) {
+      pBody.appendChild(el('tr', {}, [
+        el('td', { textContent: 'पेमेंट नाही' }),
+        el('td', { textContent: '0.00' }),
+      ]));
+    } else {
+      for (const row of r.paymentRows) {
+        pBody.appendChild(el('tr', {}, [
+          el('td', { textContent: row.label }),
+          el('td', { textContent: `(${row.winningStake}) - ${row.payout}` }),
+        ]));
+      }
+    }
+    pBody.appendChild(el('tr', {}, [
+      el('td', {}, el('strong', { textContent: 'एकूण' })),
+      el('td', {}, el('strong', { textContent: fmtDec(r.totalPayment) })),
+    ]));
+
+    // 2. Middle Table: एकूण
+    const tBody = document.getElementById('dr-total-body');
+    clearEl(tBody);
+    const middleRows = [
+      ['ओपन काम', fmtDec(r.openWork), ''],
+      ['क्लोज काम', fmtDec(r.closeWork), ''],
+      ['एकूण', fmtDec(r.grossWork), ''],
+      ['कट क्लोज', fmtDec(r.cutClose), ''],
+      [`कमीशन (${r.commissionPct}%)`, fmtDec(r.commission), ''],
+      ['एकूण', fmtDec(r.netAfterCommission), ''],
+      ['पेमेंट', fmtDec(r.totalPayment), ''],
+      [r.todayNetLabel, fmtDec(r.todayNet), r.todayNet >= 0 ? 'dr-val-blue' : 'dr-val-red'],
+      ['मागील पेमेंट', fmtDec(r.previousBalance), 'dr-val-blue'],
+      [r.grandTotalLabel, fmtDec(r.grandTotal), r.grandTotal >= 0 ? 'dr-val-blue' : 'dr-val-red'],
+    ];
+    for (const [label, val, cls] of middleRows) {
+      tBody.appendChild(el('tr', {}, [
+        el('td', { textContent: label }),
+        el('td', { className: cls, textContent: val }),
+      ]));
+    }
+
+    const addCell = el('td');
+    if (res.alreadyAdded) {
+      addCell.appendChild(el('span', { className: 'badge badge-blue', textContent: 'Added' }));
+    } else {
+      addCell.appendChild(el('button', {
+        type: 'button',
+        className: 'btn btn-blue btn-sm',
+        textContent: '+ Add',
+        onClick: async () => {
+          try {
+            await api('/api/daily-result/add-to-ledger', {
+              method: 'POST',
+              body: { agentCode, marketId, entryDate },
+            });
+            toast(`Added Daily Result (${fmtDec(r.todayNet)}) to ${res.agent.name}'s Ledger!`);
+            await refreshAllData();
+            await loadDailyResultReport();
+          } catch (err) { toast(err.message, 'error'); }
+        },
+      }));
+    }
+    tBody.appendChild(el('tr', {}, [
+      el('td', { textContent: 'ADD TO LEDGER' }),
+      addCell,
+    ]));
+
+    // 3. Right Table: इतर पेमेंट
+    const oBody = document.getElementById('dr-other-body');
+    clearEl(oBody);
+    oBody.appendChild(el('tr', {}, [
+      el('td', { textContent: 'मा.आ. पेमेंट येणे' }),
+      el('td', { textContent: fmtDec(r.otherPaymentsNet) }),
+    ]));
+    for (const p of r.otherPayments) {
+      oBody.appendChild(el('tr', {}, [
+        el('td', { textContent: `${p.paymentMedium} (${p.transactionHead})` }),
+        el('td', {
+          className: p.transactionType === 'CREDIT' ? 'dr-val-blue' : 'dr-val-red',
+          textContent: `${p.transactionType === 'DEBIT' ? '-' : '+'}${fmtDec(p.amount)}`,
+        }),
+      ]));
+    }
+  }
+
   async function switchTab(tabName) {
     state.currentTab = tabName;
     closeDrawer();
@@ -773,6 +880,11 @@
 
     try {
       if (tabName === 'dashboard') await refreshCrmWorkspace();
+      else if (tabName === 'daily-result') {
+        if (!document.getElementById('dr-report-wrap').classList.contains('hidden')) {
+          await loadDailyResultReport();
+        }
+      }
       else if (tabName === 'add-payment') await loadPayments();
       else if (tabName === 'exposure') await loadExposure();
       else if (tabName === 'users') await renderUsersAndStaff();
@@ -816,6 +928,7 @@
   function bindEvents() {
     document.getElementById('crm-date').value = todayStr();
     document.getElementById('pay-date').value = todayStr();
+    document.getElementById('dr-date').value = todayStr();
 
     document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
     document.getElementById('menu-close-btn').addEventListener('click', closeDrawer);
@@ -873,6 +986,22 @@
     document.getElementById('crm-grouped-toggle').addEventListener('change', renderCrmCards);
 
     document.getElementById('pay-agent-code').addEventListener('input', syncAgentCodeInputs);
+    document.getElementById('dr-agent-code').addEventListener('input', syncAgentCodeInputs);
+
+    document.getElementById('dr-filter-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await loadDailyResultReport();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('dr-refresh-btn').addEventListener('click', async () => {
+      try {
+        await refreshAllData();
+        await loadDailyResultReport();
+        toast('Daily Result refreshed.');
+      } catch (err) { toast(err.message, 'error'); }
+    });
 
     // 13 Mode Radio Pills
     document.querySelectorAll('.mode-pill').forEach((pill) => {

@@ -10,6 +10,7 @@
     { "source": "/", "destination": "/admin.html" },
     { "source": "/home", "destination": "/admin.html" },
     { "source": "/entry-payment", "destination": "/admin.html" },
+    { "source": "/daily_result", "destination": "/admin.html" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/admin/", "destination": "/admin.html" },
     { "source": "/player", "destination": "/index.html" },

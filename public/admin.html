@@ -183,8 +183,61 @@
       <!-- 2. DAILY RESULT & MARKET MANAGEMENT -->
       <section id="tab-daily-result" class="tab-panel">
         <div class="section-head">
-          <h2>DAILY RESULT &amp; SETTLEMENT</h2>
+          <h2>DAILY RESULT</h2>
           <button type="button" id="refresh-dashboard-btn" class="btn btn-blue btn-sm">Sync Now</button>
+        </div>
+
+        <!-- Exact Filter Row matching crm.yashrajnidhi.com/daily_result -->
+        <div class="card">
+          <form id="dr-filter-form" class="dr-filter-row">
+            <div class="field">
+              <label for="dr-agent-code">AGENT CODE</label>
+              <input id="dr-agent-code" type="text" value="098" placeholder="Agent Code" list="agent-code-list" required />
+            </div>
+            <div class="field">
+              <label for="dr-agent-name">AGENT NAME</label>
+              <input id="dr-agent-name" type="text" readonly placeholder="Agent name" />
+            </div>
+            <div class="field">
+              <label for="dr-market">MARKET</label>
+              <select id="dr-market" required></select>
+            </div>
+            <div class="field">
+              <label for="dr-date">DATE</label>
+              <input id="dr-date" type="date" required />
+            </div>
+            <button type="submit" class="btn btn-green" style="height:38px;">Show</button>
+            <button type="button" id="dr-refresh-btn" class="btn btn-blue" style="height:38px;">refresh</button>
+          </form>
+
+          <div id="dr-report-wrap" class="hidden">
+            <div id="dr-report-header" class="dr-report-header"></div>
+            <div class="dr-tables-grid">
+              <!-- Left Table: पेमेंट -->
+              <div class="dr-table-card">
+                <div class="dr-table-head">पेमेंट</div>
+                <table class="dr-table">
+                  <tbody id="dr-payment-body"></tbody>
+                </table>
+              </div>
+
+              <!-- Middle Table: एकूण -->
+              <div class="dr-table-card">
+                <div class="dr-table-head blue">एकूण</div>
+                <table class="dr-table">
+                  <tbody id="dr-total-body"></tbody>
+                </table>
+              </div>
+
+              <!-- Right Table: इतर पेमेंट -->
+              <div class="dr-table-card">
+                <div class="dr-table-head blue left">इतर पेमेंट</div>
+                <table class="dr-table">
+                  <tbody id="dr-other-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="kpi-grid" id="dashboard-kpis"></div>

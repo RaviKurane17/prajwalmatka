@@ -1123,6 +1123,96 @@ code {
   }
 }
 
+/* ── Daily Result 3-Table Hishob Layout (matching screenshots) ── */
+.dr-filter-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr 160px 160px;
+  gap: 12px;
+  align-items: end;
+}
+
+.dr-report-header {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 14px 0 12px;
+  letter-spacing: 0.4px;
+}
+
+.dr-tables-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.dr-table-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.dr-table-head {
+  padding: 9px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  background: #f1f5f9;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.dr-table-head.blue {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.dr-table-head.left {
+  text-align: left;
+}
+
+.dr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.dr-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-light);
+  border-right: 1px solid var(--border-light);
+}
+
+.dr-table td:last-child {
+  border-right: none;
+  font-weight: 600;
+}
+
+.dr-table tr:last-child td {
+  border-bottom: none;
+}
+
+.dr-val-blue {
+  color: #2563eb;
+  font-weight: 700;
+}
+
+.dr-val-red {
+  color: var(--red);
+  font-weight: 700;
+}
+
+@media (max-width: 1024px) {
+  .dr-filter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dr-tables-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 900px) {
   .layout-body {
     flex-direction: column;

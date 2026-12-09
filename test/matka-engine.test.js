@@ -477,8 +477,63 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     assert.equal(vLookup.status, 200);
     const vLookupJson = await vLookup.json();
     assert.equal(vLookupJson.agent.name, 'mahesh ramnaik');
+
+    // 11. Daily Result endpoint + Add to Ledger (prevent duplicate post)
+    const today = new Date().toISOString().slice(0, 10);
+    const drRes = await fetch(`${baseUrl}/api/daily-result?agentCode=098&marketId=mkt_mumbai&date=${today}`, {
+      headers: { Cookie: admCookie },
+    });
+    assert.equal(drRes.status, 200);
+    const drJson = await drRes.json();
+    assert.equal(drJson.report.openWork, 860);
+    assert.equal(drJson.report.closeWork, 335);
+    assert.equal(drJson.report.grossWork, 1195);
+
+    const addLedRes = await fetch(`${baseUrl}/api/daily-result/add-to-ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentCode: '098', marketId: 'mkt_mumbai', entryDate: today }),
+    });
+    assert.equal(addLedRes.status, 200);
+
+    const dupLedRes = await fetch(`${baseUrl}/api/daily-result/add-to-ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentCode: '098', marketId: 'mkt_mumbai', entryDate: today }),
+    });
+    assert.equal(dupLedRes.status, 400);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Agent Daily Result Hishob math matches exact screenshot calculation', () => {
+  const report = engine.computeAgentDailyResult({
+    bets: [
+      { gameType: 'SP', session: 'OPEN', number: '170', amount: 30, status: 'WON', payout: 4200 },
+      { gameType: 'SINGLE', session: 'OPEN', number: '5', amount: 10515, status: 'LOST', payout: 0 },
+      { gameType: 'SINGLE', session: 'CLOSE', number: '2', amount: 15, status: 'WON', payout: 135 },
+      { gameType: 'JODI', session: 'FULL', number: '82', amount: 685, status: 'LOST', payout: 0 },
+    ],
+    payments: [],
+    market: { name: 'Kalyan', openPanna: '170', closePanna: '589', jodi: '82' },
+    user: { name: 'RAJU BAGDI2', commissionPct: 10, balance: 18245.5 },
+    entryDate: '2026-12-05',
+  });
+
+  assert.equal(report.headerText, 'RAJU BAGDI2 - KALYAN - 170/589(82) - DATE: 2026-12-05');
+  assert.equal(report.openWork, 10545);
+  assert.equal(report.closeWork, 700);
+  assert.equal(report.grossWork, 11245);
+  assert.equal(report.commission, 1124.5);
+  assert.equal(report.netAfterCommission, 10120.5);
+  assert.equal(report.totalPayment, 4335);
+  assert.equal(report.todayNet, 5785.5);
+  assert.equal(report.previousBalance, 18245.5);
+  assert.equal(report.grandTotal, 24031);
+  assert.deepEqual(report.paymentRows.map((r) => [r.label, r.winningStake, r.payout]), [
+    ['ओपन पान', 30, 4200],
+    ['क्लोज', 15, 135],
+  ]);
 });
