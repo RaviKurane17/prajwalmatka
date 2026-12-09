@@ -377,7 +377,7 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     const lookupJson = await lookupRes.json();
     assert.equal(lookupJson.agent.name, 'mahesh ramnaik');
 
-    // 3. Submit a CHOKADA CRM card (1234 -> 4 Pannas with exact 1x total = 25, NOT 4x = 100)
+    // 3. Submit a CHOKADA CRM card (1234 -> 4x entered amount = 100)
     const cardRes = await fetch(`${baseUrl}/api/crm/cards`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
@@ -393,10 +393,10 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     assert.equal(cardRes.status, 201);
     const cardJson = await cardRes.json();
     assert.equal(cardJson.card.itemCount, 4);
-    assert.equal(cardJson.card.totalAmount, 25);
-    assert.equal(cardJson.userBalance, 84975);
+    assert.equal(cardJson.card.totalAmount, 100);
+    assert.equal(cardJson.userBalance, 84900);
 
-    // 4. Edit card amount to 50 -> total becomes 50 (exact 1x, balance 84950)
+    // 4. Edit card amount to 50 -> total becomes 200 (4x * 50, balance 84800)
     const editRes = await fetch(`${baseUrl}/api/crm/cards`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
@@ -404,7 +404,7 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     });
     assert.equal(editRes.status, 200);
     const editJson = await editRes.json();
-    assert.equal(editJson.userBalance, 84950);
+    assert.equal(editJson.userBalance, 84800);
 
     // 5. Save Msg assigns MSG #N
     const saveMsgRes = await fetch(`${baseUrl}/api/crm/save-msg`, {
@@ -416,7 +416,7 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     const saveMsgJson = await saveMsgRes.json();
     assert.match(saveMsgJson.msgNo, /^MSG #\d+$/);
 
-    // 6. Delete card -> refunds 50 (balance back to 85000)
+    // 6. Delete card -> refunds 200 (balance back to 85000)
     const delRes = await fetch(`${baseUrl}/api/crm/cards/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
@@ -424,10 +424,10 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     });
     assert.equal(delRes.status, 200);
     const delJson = await delRes.json();
-    assert.equal(delJson.refunded, 50);
+    assert.equal(delJson.refunded, 200);
     assert.equal(delJson.userBalance, 85000);
 
-    // Also test 2-digit CHOKADA pairs (15, 25 @ 20 = exact 40)
+    // Also test 2-digit CHOKADA pairs (15, 25 @ 20 = 2 * 4 * 20 = 160)
     const chk2Res = await fetch(`${baseUrl}/api/crm/cards`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
@@ -442,7 +442,7 @@ test('CRM Sub-User Flow: SIDHU login, Agent 098 lookup, Card Submit/Edit/Delete/
     });
     assert.equal(chk2Res.status, 201);
     const chk2Json = await chk2Res.json();
-    assert.equal(chk2Json.card.totalAmount, 40);
+    assert.equal(chk2Json.card.totalAmount, 160);
     await fetch(`${baseUrl}/api/crm/cards/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, 'X-CSRF-Token': subJson.csrfToken },
@@ -705,6 +705,33 @@ test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and 
 
     const agentAfter2 = await fetch(`${baseUrl}/api/agents/lookup?code=098`, { headers: { Cookie: admCookie } }).then((r) => r.json());
     assert.equal(agentAfter2.agent.balance, engine.roundMoney(balAfterWin1 - 1500));
+
+    // Admin can add OPEN entries even on OPEN_DECLARED market (mkt_milan), then bulk delete multiple selected cards
+    const milanOpen1 = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_milan', agentCode: '098', mode: 'OPEN', numberInput: '1, 2', amount: 25 }),
+    });
+    assert.equal(milanOpen1.status, 201);
+    const milanJson1 = await milanOpen1.json();
+
+    const milanOpen2 = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_milan', agentCode: '098', mode: 'OPEN', numberInput: '5', amount: 30 }),
+    });
+    assert.equal(milanOpen2.status, 201);
+    const milanJson2 = await milanOpen2.json();
+
+    const bulkDelRes = await fetch(`${baseUrl}/api/crm/cards/delete-many`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ cardIds: [milanJson1.card.id, milanJson2.card.id] }),
+    });
+    assert.equal(bulkDelRes.status, 200);
+    const bulkDelJson = await bulkDelRes.json();
+    assert.equal(bulkDelJson.deletedCount, 2);
+    assert.equal(bulkDelJson.refunded, 80);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

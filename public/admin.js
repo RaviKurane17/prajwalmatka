@@ -17,6 +17,7 @@
     activeMode: 'OPEN_PAN',
     pannaFilter: '',
     numberChips: [],
+    selectedCardIds: new Set(),
     pollTimer: null,
   };
 
@@ -257,6 +258,31 @@
     renderCrmCards();
   }
 
+  function updateSelectedCardsBar() {
+    const cards = state.crmData.cards || [];
+    const activeIds = new Set(cards.map((c) => c.id));
+    for (const id of Array.from(state.selectedCardIds)) {
+      if (!activeIds.has(id)) state.selectedCardIds.delete(id);
+    }
+    const selCards = cards.filter((c) => state.selectedCardIds.has(c.id));
+    const selTotal = selCards.reduce((s, c) => s + Number(c.totalAmount || 0), 0);
+    const info = document.getElementById('crm-selected-info');
+    const delBtn = document.getElementById('crm-del-selected-btn');
+    const allBtn = document.getElementById('crm-select-all-btn');
+
+    if (selCards.length > 0) {
+      info.classList.remove('hidden');
+      info.textContent = `✓ Selected: ${selCards.length} (${fmtMoney(selTotal)})`;
+      delBtn.classList.remove('hidden');
+      delBtn.textContent = `Delete Selected (${selCards.length})`;
+      allBtn.textContent = selCards.length === cards.length ? 'Clear Sel' : 'Select All';
+    } else {
+      info.classList.add('hidden');
+      delBtn.classList.add('hidden');
+      allBtn.textContent = 'Select All';
+    }
+  }
+
   function getCardHeaderClass(entryMode, session) {
     if (session === 'CLOSE' || entryMode === 'CLOSE' || entryMode === 'CLOSEPAN') return 'close';
     if (entryMode === 'OPEN') return 'open';
@@ -280,10 +306,12 @@
           textContent: 'No entries for this Agent / Market / Date yet. Enter numbers above and click SUBMIT.',
         })
       );
+      updateSelectedCardsBar();
       return;
     }
 
     if (grouped) {
+      updateSelectedCardsBar();
       const buckets = new Map();
       for (const c of cards) {
         const key = `${c.entryMode}|${c.session}|${c.amountPerNumber}`;
@@ -331,8 +359,17 @@
     for (const c of cards) {
       const hdrCls = getCardHeaderClass(c.entryMode, c.session);
       const compactText = formatCompactCardText(c);
-      const cardNode = el('div', { className: 'crm-ticket-card' }, [
-        el('div', { className: `crm-card-head ${hdrCls}`, textContent: c.entryMode }),
+      const isVerified = state.selectedCardIds.has(c.id);
+      const cardNode = el('div', {
+        className: `crm-ticket-card${isVerified ? ' verified' : ''}`,
+        title: 'Click card to select/verify (green) or unselect',
+        onClick: () => {
+          if (state.selectedCardIds.has(c.id)) state.selectedCardIds.delete(c.id);
+          else state.selectedCardIds.add(c.id);
+          renderCrmCards();
+        },
+      }, [
+        el('div', { className: `crm-card-head ${hdrCls}`, textContent: `${isVerified ? '✓ ' : ''}${c.entryMode}` }),
         el('div', { className: 'crm-card-body', title: c.displayNumbers }, [
           el('div', { className: 'crm-card-nums', textContent: compactText }),
           el('div', { className: 'crm-card-amt', textContent: fmtMoney(c.amountPerNumber) }),
@@ -343,7 +380,8 @@
             className: 'icon-btn repeat',
             title: 'Repeat / Copy to Input',
             textContent: '♻',
-            onClick: () => {
+            onClick: (ev) => {
+              ev.stopPropagation();
               const rangeMatch = compactText.match(/^([0-9]{3})\s*-\s*([0-9]{3})$/);
               if (c.entryMode === 'RUNNINGPAN' && rangeMatch) {
                 state.activeMode = 'RUNNING_PAN';
@@ -366,7 +404,8 @@
             className: 'icon-btn edit',
             title: 'Edit Numbers / Amount',
             textContent: '✎',
-            onClick: () => {
+            onClick: (ev) => {
+              ev.stopPropagation();
               openCardEditModal(c);
             },
           }),
@@ -375,13 +414,15 @@
             className: 'icon-btn del',
             title: 'Delete & Refund',
             textContent: '🗑',
-            onClick: async () => {
+            onClick: async (ev) => {
+              ev.stopPropagation();
               if (!window.confirm(`Delete ${c.entryMode} (${c.displayNumbers}) and refund ${fmtMoney(c.totalAmount)}?`)) return;
               try {
                 const res = await api('/api/crm/cards/delete', {
                   method: 'POST',
                   body: { cardId: c.id },
                 });
+                state.selectedCardIds.delete(c.id);
                 toast(`Deleted card & refunded ${fmtMoney(res.refunded)}.`);
                 await refreshAllData();
               } catch (err) {
@@ -393,6 +434,7 @@
       ]);
       grid.appendChild(cardNode);
     }
+    updateSelectedCardsBar();
   }
 
   async function refreshAllData() {
@@ -1283,10 +1325,10 @@
     box.classList.remove('hidden');
     if (m === 'CHOKADA') {
       const tokens = combinedNum ? combinedNum.split(/[\s,;]+/).filter(Boolean) : [];
-      const exactTotal = amt > 0 ? amt * Math.max(1, tokens.length) : 0;
+      const total4x = amt > 0 ? amt * 4 * Math.max(1, tokens.length) : 0;
       box.textContent = amt > 0
-        ? `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] | Total: ${fmtMoney(exactTotal)} (Exact 1x)`
-        : `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] — Enter Amount`;
+        ? `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] | Total: ${fmtMoney(total4x)} (4x × ${fmtMoney(amt)})`
+        : `Mode: CHOKADA (${sessTxt}) | Numbers: [${combinedNum}] — Enter Amount (4x)`;
       return;
     }
     box.textContent = amt > 0
@@ -1370,6 +1412,34 @@
     document.getElementById('crm-date').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
     document.getElementById('crm-msg-no').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
     document.getElementById('crm-grouped-toggle').addEventListener('change', renderCrmCards);
+
+    document.getElementById('crm-select-all-btn').addEventListener('click', () => {
+      const cards = state.crmData.cards || [];
+      if (cards.length === 0) return;
+      if (state.selectedCardIds.size === cards.length) {
+        state.selectedCardIds.clear();
+      } else {
+        for (const c of cards) state.selectedCardIds.add(c.id);
+      }
+      renderCrmCards();
+    });
+
+    document.getElementById('crm-del-selected-btn').addEventListener('click', async () => {
+      const ids = Array.from(state.selectedCardIds);
+      if (ids.length === 0) return;
+      const cards = state.crmData.cards || [];
+      const selTotal = cards.filter((c) => state.selectedCardIds.has(c.id)).reduce((s, c) => s + Number(c.totalAmount || 0), 0);
+      if (!window.confirm(`Delete ${ids.length} selected card(s) and refund ${fmtMoney(selTotal)}?`)) return;
+      try {
+        const res = await api('/api/crm/cards/delete-many', {
+          method: 'POST',
+          body: { cardIds: ids },
+        });
+        state.selectedCardIds.clear();
+        toast(`Deleted ${res.deletedCount} card(s) & refunded ${fmtMoney(res.refunded)}.`);
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
+    });
 
     document.getElementById('pay-agent-code').addEventListener('input', syncAgentCodeInputs);
     document.getElementById('dr-agent-code').addEventListener('input', syncAgentCodeInputs);

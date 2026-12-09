@@ -240,7 +240,7 @@
           <div id="crm-expand-preview" class="helper-strip hidden" style="margin-top:8px;"></div>
         </div>
 
-        <!-- Live Totals & Grouped View Strip -->
+        <!-- Live Totals, Selection & Grouped View Strip -->
         <div class="crm-summary-bar">
           <div class="crm-summary-stats">
             <span>OPEN : <strong id="sum-open" class="text-blue">₹0</strong></span>
@@ -248,10 +248,15 @@
             <span>TOTAL : <strong id="sum-total">₹0</strong></span>
             <span>RESULT : <code id="sum-result">* - ** - *</code></span>
           </div>
-          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:13px;">
-            <input type="checkbox" id="crm-grouped-toggle" />
-            <span>GROUPED VIEW</span>
-          </label>
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
+            <span id="crm-selected-info" class="hidden" style="color:#15803d; font-size:12px; font-weight:700;"></span>
+            <button type="button" id="crm-select-all-btn" class="btn btn-outline btn-sm">Select All</button>
+            <button type="button" id="crm-del-selected-btn" class="btn btn-red btn-sm hidden">Delete Selected (0)</button>
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:13px;">
+              <input type="checkbox" id="crm-grouped-toggle" />
+              <span>GROUPED VIEW</span>
+            </label>
+          </div>
         </div>
 
         <!-- Ticket Cards Grid -->
