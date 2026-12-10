@@ -802,8 +802,81 @@ test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and 
     assert.equal(dr2.alreadyAdded, true);
     assert.equal(dr2.report.previousBalance, -3020);
     assert.equal(dr2.report.grandTotal, -3875);
+
+    // Revert Daily Result ledger entry & verify All Agents Hishob
+    const drAll = await fetch(`${baseUrl}/api/daily-result/all-agents?marketId=mkt_kalyan&date=${drDate}`, {
+      headers: { Cookie: admCookie },
+    }).then((r) => r.json());
+    assert.ok(drAll.rows.some((r) => r.agentCode === '111' && r.totalPayment === 950));
+    assert.ok(drAll.totals.totalPayment >= 950);
+
+    const drRevert = await fetch(`${baseUrl}/api/daily-result/revert-ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentCode: '111', marketId: 'mkt_kalyan', entryDate: drDate }),
+    });
+    assert.equal(drRevert.status, 200);
+    const revJson = await revJsonOrErr(drRevert);
+    assert.equal(revJson.user.balance, -2170);
+
+    // Test Motor, Sangam, Bulk Paste, Exposure Panna Cap, Payment Delete & Market Edit
+    const motorExp = engine.expandCrmEntry({ mode: 'MOTOR', numberInput: '1234', amount: 10, pannaFilter: 'SP', panSession: 'OPEN' });
+    assert.equal(motorExp.items.length, 4); // C(4,3) = 4 SP pannas
+    const dpMotorExp = engine.expandCrmEntry({ mode: 'MOTOR', numberInput: '12', amount: 10, pannaFilter: 'DP', panSession: 'OPEN' });
+    assert.deepEqual(dpMotorExp.items.map((i) => i.number).sort(), ['112', '122']);
+    const sangamExp = engine.expandCrmEntry({ mode: 'SANGAM', numberInput: '128', secondNumberInput: '4', amount: 50 });
+    assert.equal(sangamExp.items[0].gameType, 'HALF_SANGAM');
+    assert.equal(sangamExp.items[0].number, '128-4');
+
+    const pasteRes = await fetch(`${baseUrl}/api/crm/bulk-paste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({
+        marketId: 'mkt_time',
+        agentCode: '098',
+        entryDate: '2026-12-12',
+        panSession: 'OPEN',
+        text: '128=200, 12=50, 128-4=30',
+      }),
+    });
+    assert.equal(pasteRes.status, 201);
+    const pasteJson = await pasteRes.json();
+    assert.equal(pasteJson.itemCount, 3);
+    assert.equal(pasteJson.totalAmount, 280);
+
+    const expRes = await fetch(`${baseUrl}/api/exposure?marketId=mkt_time&session=OPEN&ankCap=100&jodiCap=30&pannaCap=150`, {
+      headers: { Cookie: admCookie },
+    }).then((r) => r.json());
+    assert.ok(expRes.exposure.cuttingSummary.pannaCuts.some((p) => p.panna === '128' && p.cutAmount === 50));
+    assert.ok(expRes.exposure.cuttingSummary.jodiCuts.some((j) => j.jodi === '12' && j.cutAmount === 20));
+
+    const payAdd = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentIdOrCode: '098', entryDate: '2026-12-12', paymentMedium: 'CASH', transactionHead: 'COLLECTION', transactionType: 'CREDIT', amount: 500 }),
+    }).then((r) => r.json());
+    const balAfterPay = payAdd.user.balance;
+    const payDel = await fetch(`${baseUrl}/api/payments/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ paymentId: payAdd.payment.id }),
+    }).then((r) => r.json());
+    assert.equal(payDel.userBalance, engine.roundMoney(balAfterPay - 500));
+
+    const mktUpd = await fetch(`${baseUrl}/api/markets/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_time', name: 'Time Bazar', openTime: '13:05', closeTime: '14:05' }),
+    });
+    assert.equal(mktUpd.status, 200);
+    const mktUpdJson = await mktUpd.json();
+    assert.equal(mktUpdJson.market.openTime, '13:05');
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+async function revJsonOrErr(res) {
+  return res.json();
+}

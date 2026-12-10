@@ -22,7 +22,21 @@
     crmAgentDebounce: null,
     syncInFlight: false,
     pollTimer: null,
+    lastExposure: null,
+    lastDailyReport: null,
   };
+
+  function copyTextToClipboard(text, okMsg = 'Copied to clipboard.') {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => toast(okMsg),
+        () => window.prompt('Copy text below:', text)
+      );
+    } else {
+      window.prompt('Copy text below:', text);
+    }
+  }
 
   function el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
@@ -413,9 +427,13 @@
               }
 
               const rangeMatch = compactText.match(/^([0-9]{3})\s*-\s*([0-9]{3})$/);
+              const sangamMatch = String(c.displayNumbers || '').trim().match(/^([0-9]{1,3})\s*-\s*([0-9]{1,3})$/);
               if (targetMode === 'RUNNING_PAN' && rangeMatch) {
                 document.getElementById('crm-number').value = rangeMatch[1];
                 document.getElementById('crm-number-2').value = rangeMatch[2];
+              } else if (targetMode === 'SANGAM' && sangamMatch) {
+                document.getElementById('crm-number').value = sangamMatch[1];
+                document.getElementById('crm-number-2').value = sangamMatch[2];
               } else if (targetMode === 'SARAL_PAN' || targetMode === 'ULTA_PAN') {
                 document.getElementById('dual-left-num').value = c.displayNumbers;
                 document.getElementById('dual-left-amt').value = String(c.amountPerNumber);
@@ -636,6 +654,16 @@
           })
         );
       }
+      if (m.status !== 'CLOSED' && state.user.role === 'ADMIN') {
+        btnRow.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'btn btn-outline btn-sm',
+            textContent: 'Edit',
+            onClick: () => openMarketEditModal(m),
+          })
+        );
+      }
       if (m.openPanna && state.user.role === 'ADMIN') {
         btnRow.appendChild(
           el('button', {
@@ -670,17 +698,44 @@
     }
   }
 
-  async function loadPayments() {
-    const res = await api('/api/payments');
-    state.payments = res.payments;
+  function renderPaymentsTable() {
     const tbody = document.getElementById('payments-table-body');
     clearEl(tbody);
-    if (res.payments.length === 0) {
-      tbody.appendChild(el('tr', {}, el('td', { colSpan: 10, className: 'muted', textContent: 'No payment entries yet.' })));
+    const agentFilter = (document.getElementById('pay-filter-agent')?.value || '').trim().toLowerCase();
+    const dateFilter = document.getElementById('pay-filter-date')?.value || '';
+    const filtered = (state.payments || []).filter((p) => {
+      if (dateFilter && p.entryDate !== dateFilter) return false;
+      if (agentFilter) {
+        const hay = `${p.agentCode || ''} ${p.agentName || ''} ${p.note || ''}`.toLowerCase();
+        if (!hay.includes(agentFilter)) return false;
+      }
+      return true;
+    });
+    if (filtered.length === 0) {
+      tbody.appendChild(el('tr', {}, el('td', { colSpan: 11, className: 'muted', textContent: 'No matching payment entries.' })));
       return;
     }
-    for (const p of res.payments) {
+    for (const p of filtered) {
       const isCredit = p.transactionType === 'CREDIT';
+      const actTd = el('td');
+      if (state.user && state.user.role === 'ADMIN') {
+        actTd.appendChild(el('button', {
+          type: 'button',
+          className: 'btn btn-red btn-sm',
+          textContent: 'Delete',
+          onClick: async () => {
+            if (!window.confirm(`Delete ${p.transactionType} ${fmtMoney(p.amount)} for ${p.agentName} and reverse balance?`)) return;
+            try {
+              const del = await api('/api/payments/delete', { method: 'POST', body: { paymentId: p.id } });
+              if (del.syncVersion !== undefined) state.syncVersion = Number(del.syncVersion);
+              toast(`Payment reversed. New balance: ${fmtMoney(del.userBalance)}`);
+              await refreshAllData();
+            } catch (err) { toast(err.message, 'error'); }
+          },
+        }));
+      } else {
+        actTd.textContent = '-';
+      }
       tbody.appendChild(
         el('tr', {}, [
           el('td', { textContent: p.entryDate }),
@@ -693,14 +748,22 @@
           el('td', { className: isCredit ? 'text-blue' : 'text-red', textContent: fmtMoney(p.amount) }),
           el('td', { textContent: p.createdBy }),
           el('td', { textContent: p.note || '-' }),
+          actTd,
         ])
       );
     }
   }
 
+  async function loadPayments() {
+    const res = await api('/api/payments');
+    state.payments = res.payments || [];
+    renderPaymentsTable();
+  }
+
   async function loadExposure() {
     const marketId = document.getElementById('exp-market').value;
     if (!marketId) {
+      state.lastExposure = null;
       clearEl(document.getElementById('exposure-summary-strip'));
       clearEl(document.getElementById('exp-ank-body'));
       clearEl(document.getElementById('exp-panna-risk-body'));
@@ -710,8 +773,10 @@
     const session = document.getElementById('exp-session').value;
     const ankCap = document.getElementById('exp-ank-cap').value || 0;
     const jodiCap = document.getElementById('exp-jodi-cap').value || 0;
-    const data = await api(`/api/exposure?${new URLSearchParams({ marketId, session, ankCap, jodiCap }).toString()}`);
+    const pannaCap = document.getElementById('exp-panna-cap').value || 0;
+    const data = await api(`/api/exposure?${new URLSearchParams({ marketId, session, ankCap, jodiCap, pannaCap }).toString()}`);
     const exp = data.exposure;
+    state.lastExposure = { market: data.market, exp };
 
     const strip = document.getElementById('exposure-summary-strip');
     clearEl(strip);
@@ -720,6 +785,7 @@
       { label: `${exp.session} Panna Coll.`, value: fmtMoney(exp.totals.totalPannaCollection), cls: '' },
       { label: 'Jodi Collection', value: fmtMoney(exp.totals.totalJodiCollection), cls: '' },
       { label: 'Pending Pool', value: fmtMoney(exp.totals.grandPendingCollection), cls: 'yellow' },
+      { label: 'Total Cut (Pass)', value: fmtMoney(exp.cuttingSummary?.totalCutAmount || 0), cls: (exp.cuttingSummary?.totalCutAmount || 0) > 0 ? 'red' : '' },
       {
         label: 'Worst Panna Scenario',
         value: exp.maxSessionLossOutcome ? `${exp.maxSessionLossOutcome.panna} (${fmtMoney(exp.maxSessionLossOutcome.netProfit)})` : '-',
@@ -748,11 +814,12 @@
     const pannaBody = document.getElementById('exp-panna-risk-body');
     clearEl(pannaBody);
     for (const p of exp.highestRiskOutcomes) {
-      pannaBody.appendChild(el('tr', { className: p.netProfit < 0 ? 'row-danger' : '' }, [
+      pannaBody.appendChild(el('tr', { className: p.netProfit < 0 ? 'row-danger' : p.cutAmount > 0 ? 'row-warn' : '' }, [
         el('td', {}, el('code', { textContent: p.panna })),
         el('td', { textContent: p.type }),
         el('td', { textContent: p.ank }),
         el('td', { textContent: fmtMoney(p.pannaStake) }),
+        el('td', { className: p.cutAmount > 0 ? 'text-red' : '', textContent: fmtMoney(p.cutAmount || 0) }),
         el('td', { textContent: fmtMoney(p.totalPayout) }),
         el('td', { className: p.netProfit < 0 ? 'text-red' : 'text-blue', textContent: fmtMoney(p.netProfit) }),
       ]));
@@ -857,8 +924,55 @@
     document.getElementById('user-action-modal').classList.remove('hidden');
   }
 
+  function openMarketEditModal(m) {
+    document.getElementById('mkt-edit-id').value = m.id;
+    document.getElementById('mkt-edit-name').value = m.name;
+    document.getElementById('mkt-edit-open').value = m.openTime;
+    document.getElementById('mkt-edit-close-time').value = m.closeTime;
+    document.getElementById('market-edit-modal').classList.remove('hidden');
+  }
+
+  function renderLedgerTable(rows) {
+    const lBody = document.getElementById('ledger-table-body');
+    clearEl(lBody);
+    if (!rows || rows.length === 0) {
+      lBody.appendChild(el('tr', {}, el('td', { colSpan: 6, className: 'muted', textContent: 'No ledger transactions found.' })));
+      return;
+    }
+    for (const l of rows) {
+      const isC = l.amount >= 0;
+      lBody.appendChild(el('tr', {}, [
+        el('td', { textContent: fmtTime(l.createdAt) }),
+        el('td', { textContent: l.userName }),
+        el('td', {}, el('span', { className: isC ? 'badge badge-blue' : 'badge badge-red', textContent: l.type })),
+        el('td', { className: isC ? 'text-blue' : 'text-red', textContent: (isC ? '+' : '') + fmtMoney(l.amount) }),
+        el('td', { textContent: fmtMoney(l.balanceAfter) }),
+        el('td', { textContent: l.note }),
+      ]));
+    }
+  }
+
+  async function loadLedgerOnly() {
+    const userId = document.getElementById('ledger-filter-user')?.value || '';
+    const res = await api(`/api/ledger${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`);
+    renderLedgerTable(res.ledger);
+  }
+
   async function renderUsersAndStaff() {
-    const reqs = [api('/api/wallet-requests'), api('/api/ledger')];
+    const ledgerUserSel = document.getElementById('ledger-filter-user');
+    const prevLedUser = ledgerUserSel ? ledgerUserSel.value : '';
+    if (ledgerUserSel) {
+      clearEl(ledgerUserSel);
+      ledgerUserSel.appendChild(el('option', { value: '', textContent: 'All Agents & Players' }));
+      for (const u of state.users) {
+        ledgerUserSel.appendChild(el('option', { value: u.id, textContent: `${u.agentCode || u.phone} — ${u.name}` }));
+      }
+      if (prevLedUser && Array.from(ledgerUserSel.options).some((o) => o.value === prevLedUser)) {
+        ledgerUserSel.value = prevLedUser;
+      }
+    }
+    const ledUrl = prevLedUser ? `/api/ledger?userId=${encodeURIComponent(prevLedUser)}` : '/api/ledger';
+    const reqs = [api('/api/wallet-requests'), api(ledUrl)];
     if (state.user.role === 'ADMIN') reqs.push(api('/api/staff'));
     const [wreqRes, ledgerRes, staffRes] = await Promise.all(reqs);
 
@@ -996,19 +1110,7 @@
       ]));
     }
 
-    const lBody = document.getElementById('ledger-table-body');
-    clearEl(lBody);
-    for (const l of ledgerRes.ledger) {
-      const isC = l.amount >= 0;
-      lBody.appendChild(el('tr', {}, [
-        el('td', { textContent: fmtTime(l.createdAt) }),
-        el('td', { textContent: l.userName }),
-        el('td', {}, el('span', { className: isC ? 'badge badge-blue' : 'badge badge-red', textContent: l.type })),
-        el('td', { className: isC ? 'text-blue' : 'text-red', textContent: (isC ? '+' : '') + fmtMoney(l.amount) }),
-        el('td', { textContent: fmtMoney(l.balanceAfter) }),
-        el('td', { textContent: l.note }),
-      ]));
-    }
+    renderLedgerTable(ledgerRes.ledger);
   }
 
   function renderRatesForm() {
@@ -1068,11 +1170,14 @@
     const marketId = document.getElementById('dr-market').value;
     const entryDate = document.getElementById('dr-date').value || todayStr();
     const cutClose = Number(document.getElementById('dr-cut-close').value || 0);
+    if (!agentCode) throw new Error('Enter Agent Code (or click All Agents for full market report).');
 
     const params = new URLSearchParams({ agentCode, marketId, date: entryDate, cutClose: String(cutClose) });
     const res = await api(`/api/daily-result?${params.toString()}`);
     const r = res.report;
+    state.lastDailyReport = res;
 
+    document.getElementById('dr-all-wrap').classList.add('hidden');
     document.getElementById('dr-report-wrap').classList.remove('hidden');
     document.getElementById('dr-report-header').textContent = r.headerText;
 
@@ -1121,7 +1226,30 @@
 
     const addCell = el('td');
     if (res.alreadyAdded) {
-      addCell.appendChild(el('span', { className: 'badge badge-blue', textContent: 'Added' }));
+      const wrap = el('div', { className: 'btn-row', style: 'gap:6px; align-items:center;' }, [
+        el('span', { className: 'badge badge-blue', textContent: 'Added' }),
+      ]);
+      if (state.user && state.user.role === 'ADMIN') {
+        wrap.appendChild(el('button', {
+          type: 'button',
+          className: 'btn btn-red btn-sm',
+          textContent: 'Undo',
+          onClick: async () => {
+            if (!window.confirm(`Revert posted Daily Result from ${res.agent.name}'s Ledger?`)) return;
+            try {
+              const rev = await api('/api/daily-result/revert-ledger', {
+                method: 'POST',
+                body: { agentCode, marketId, entryDate },
+              });
+              if (rev.syncVersion !== undefined) state.syncVersion = Number(rev.syncVersion);
+              toast(`Reverted Daily Result from ${res.agent.name}'s Ledger.`);
+              await refreshAllData();
+              await loadDailyResultReport();
+            } catch (err) { toast(err.message, 'error'); }
+          },
+        }));
+      }
+      addCell.appendChild(wrap);
     } else {
       addCell.appendChild(el('button', {
         type: 'button',
@@ -1161,6 +1289,66 @@
         }),
       ]));
     }
+  }
+
+  async function loadAllAgentsDailyResult() {
+    const marketId = document.getElementById('dr-market').value;
+    const entryDate = document.getElementById('dr-date').value || todayStr();
+    const cutClose = Number(document.getElementById('dr-cut-close').value || 0);
+    if (!marketId) throw new Error('Select a Market first.');
+
+    const params = new URLSearchParams({ marketId, date: entryDate, cutClose: String(cutClose) });
+    const res = await api(`/api/daily-result/all-agents?${params.toString()}`);
+
+    document.getElementById('dr-report-wrap').classList.add('hidden');
+    document.getElementById('dr-all-wrap').classList.remove('hidden');
+    const m = res.market;
+    const disp = `${m.openPanna || '***'}/${m.closePanna || '***'}(${m.jodi || (m.openAnk ? `${m.openAnk}*` : '**')})`;
+    document.getElementById('dr-all-header').textContent = `ALL AGENTS HISHOB — ${m.name.toUpperCase()} — ${disp} — DATE: ${res.entryDate}`;
+
+    const tbody = document.getElementById('dr-all-body');
+    clearEl(tbody);
+    for (const row of res.rows) {
+      const tr = el('tr', {
+        style: 'cursor:pointer;',
+        title: `Click to open ${row.agentName}'s 3-table Hishob`,
+        onClick: async () => {
+          document.getElementById('dr-agent-code').value = row.agentCode;
+          syncAgentCodeInputs();
+          await loadDailyResultReport();
+        },
+      }, [
+        el('td', {}, el('code', { textContent: row.agentCode })),
+        el('td', { textContent: row.agentName }),
+        el('td', { textContent: fmtDec(row.openWork) }),
+        el('td', { textContent: fmtDec(row.closeWork) }),
+        el('td', { textContent: fmtDec(row.grossWork) }),
+        el('td', { textContent: fmtDec(row.commission) }),
+        el('td', { textContent: fmtDec(row.netAfterCommission) }),
+        el('td', { textContent: fmtDec(row.totalPayment) }),
+        el('td', { className: row.todayNet >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(row.todayNet) }),
+        el('td', { className: row.previousBalance >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(row.previousBalance) }),
+        el('td', { className: row.grandTotal >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(row.grandTotal) }),
+        el('td', {}, el('span', { className: row.alreadyAdded ? 'badge badge-blue' : 'badge badge-white', textContent: row.alreadyAdded ? 'Added' : 'Pending' })),
+      ]);
+      tbody.appendChild(tr);
+    }
+
+    const t = res.totals;
+    tbody.appendChild(el('tr', { style: 'background:#f1f5f9; font-weight:700;' }, [
+      el('td', { textContent: 'TOTAL' }),
+      el('td', { textContent: `${res.rows.length} Agents` }),
+      el('td', { textContent: fmtDec(t.openWork) }),
+      el('td', { textContent: fmtDec(t.closeWork) }),
+      el('td', { textContent: fmtDec(t.grossWork) }),
+      el('td', { textContent: fmtDec(t.commission) }),
+      el('td', { textContent: fmtDec(t.netAfterCommission) }),
+      el('td', { textContent: fmtDec(t.totalPayment) }),
+      el('td', { className: t.todayNet >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(t.todayNet) }),
+      el('td', { className: t.previousBalance >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(t.previousBalance) }),
+      el('td', { className: t.grandTotal >= 0 ? 'dr-val-blue' : 'dr-val-red', textContent: fmtDec(t.grandTotal) }),
+      el('td', { textContent: '-' }),
+    ]));
   }
 
   async function switchTab(tabName) {
@@ -1256,6 +1444,8 @@
     const isDual = m === 'ULTA_PAN' || m === 'SARAL_PAN';
     const isRunning = m === 'RUNNING_PAN';
     const isCycle = m === 'CYCLE';
+    const isSangam = m === 'SANGAM';
+    const isMotor = m === 'MOTOR';
 
     document.getElementById('crm-standard-inputs').classList.toggle('hidden', isDual);
     document.getElementById('crm-dual-inputs').classList.toggle('hidden', !isDual);
@@ -1279,7 +1469,7 @@
       const num2Label = document.getElementById('crm-num2-label');
       const num2Sub = document.getElementById('crm-num2-sub');
 
-      wrap2.classList.toggle('hidden', !isRunning && !isCycle);
+      wrap2.classList.toggle('hidden', !isRunning && !isCycle && !isSangam);
       if (isRunning) {
         num1Label.textContent = 'ENTER NUMBER';
         num1.setAttribute('maxlength', '3');
@@ -1296,6 +1486,19 @@
         num2.setAttribute('maxlength', '9');
         num2.placeholder = 'Close No. (2-9 digits, optional)';
         num2Sub.textContent = 'CLOSE NO. (2-9 DIGITS)';
+      } else if (isSangam) {
+        num1Label.textContent = 'OPEN (Ank / Panna)';
+        num1.setAttribute('maxlength', '3');
+        num1.placeholder = '1 digit or 3-digit Panna';
+        num2Label.textContent = 'CLOSE (Ank / Panna)';
+        num2.setAttribute('maxlength', '3');
+        num2.placeholder = '1 digit or 3-digit Panna';
+        num2Sub.textContent = '1+3 / 3+1 HALF SANGAM · 3+3 FULL';
+      } else if (isMotor) {
+        num1Label.textContent = 'MOTOR DIGITS (3-10)';
+        num1.setAttribute('maxlength', '10');
+        num1.placeholder = 'e.g. 12345 (select SP/DP/TP)';
+        num2.value = '';
       } else {
         num1Label.textContent = 'ENTER NUMBER';
         const autoLen = getAutoBoxLength();
@@ -1370,6 +1573,18 @@
     if (m === 'CYCLE') {
       box.classList.remove('hidden');
       box.textContent = `Mode: CYCLE | Open No: ${typed || '-'} | Close No: ${num2 || '-'}${amt > 0 ? ` @ ${fmtMoney(amt)} per Panna` : ' | Enter Amount'}`;
+      return;
+    }
+
+    if (m === 'SANGAM') {
+      box.classList.remove('hidden');
+      box.textContent = `Mode: SANGAM (FULL) | ${typed || '*'} - ${num2 || '*'}${amt > 0 ? ` @ ${fmtMoney(amt)}` : ' | Enter Amount'}`;
+      return;
+    }
+
+    if (m === 'MOTOR') {
+      box.classList.remove('hidden');
+      box.textContent = `Mode: MOTOR (${sessTxt}) [${state.pannaFilter || 'SP'}] | Digits: ${typed || '-'}${amt > 0 ? ` @ ${fmtMoney(amt)} per Panna` : ' | Enter Amount'}`;
       return;
     }
 
@@ -1512,15 +1727,57 @@
       } catch (err) { toast(err.message, 'error'); }
     });
 
+    document.getElementById('dr-all-agents-btn').addEventListener('click', async () => {
+      try {
+        await loadAllAgentsDailyResult();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('dr-copy-patti-btn').addEventListener('click', () => {
+      const res = state.lastDailyReport;
+      if (!res || document.getElementById('dr-report-wrap').classList.contains('hidden')) {
+        toast('Load an Agent Daily Result first.', 'error');
+        return;
+      }
+      const r = res.report;
+      const lines = [
+        `*${r.headerText}*`,
+        `Open: ${fmtDec(r.openWork)} | Close: ${fmtDec(r.closeWork)} | Total: ${fmtDec(r.grossWork)}`,
+        ...(r.cutClose > 0 ? [`Cut Close: ${fmtDec(r.cutClose)}`] : []),
+        `Comm (${r.commissionPct}%): ${fmtDec(r.commission)} | Net: ${fmtDec(r.netAfterCommission)}`,
+        `Payment (Win): ${fmtDec(r.totalPayment)}`,
+        ...r.paymentRows.map((p) => `  • ${p.label}: (${p.winningStake}) - ${fmtDec(p.payout)}`),
+        `${r.todayNetLabel}: ${fmtDec(r.todayNet)}`,
+        `Prev Bal: ${fmtDec(r.previousBalance)}`,
+        `*${r.grandTotalLabel}: ${fmtDec(r.grandTotal)}*`,
+      ];
+      copyTextToClipboard(lines.join('\n'), 'Copied Patti slip to clipboard!');
+    });
+
     document.getElementById('dr-refresh-btn').addEventListener('click', async () => {
       try {
         await refreshAllData();
-        await loadDailyResultReport();
+        if (!document.getElementById('dr-all-wrap').classList.contains('hidden')) {
+          await loadAllAgentsDailyResult();
+        } else if (document.getElementById('dr-agent-code').value.trim()) {
+          await loadDailyResultReport();
+        }
         toast('Daily Result refreshed.');
       } catch (err) { toast(err.message, 'error'); }
     });
 
-    // 13 Mode Radio Pills
+    document.getElementById('pay-filter-agent').addEventListener('input', renderPaymentsTable);
+    document.getElementById('pay-filter-date').addEventListener('change', renderPaymentsTable);
+    document.getElementById('pay-filter-clear').addEventListener('click', () => {
+      document.getElementById('pay-filter-agent').value = '';
+      document.getElementById('pay-filter-date').value = '';
+      renderPaymentsTable();
+    });
+
+    document.getElementById('ledger-filter-user').addEventListener('change', () => loadLedgerOnly().catch((err) => toast(err.message, 'error')));
+    document.getElementById('ledger-reload-btn').addEventListener('click', () => loadLedgerOnly().catch((err) => toast(err.message, 'error')));
+
+    // 13 Mode Radio Pills + Motor/Sangam
     document.querySelectorAll('.mode-pill').forEach((pill) => {
       pill.addEventListener('click', () => selectEntryMode(pill.dataset.mode));
     });
@@ -1540,6 +1797,8 @@
       p: 'OPEN_PAN',
       l: 'CLOSE_PAN',
       c: 'CLOSE',
+      m: 'MOTOR',
+      k: 'SANGAM',
     };
     const NUMERIC_INPUT_IDS = new Set([
       'crm-number', 'crm-number-2', 'crm-amount',
@@ -1548,7 +1807,7 @@
 
     function getNavOrder() {
       const isDual = state.activeMode === 'ULTA_PAN' || state.activeMode === 'SARAL_PAN';
-      const hasNum2 = state.activeMode === 'RUNNING_PAN' || state.activeMode === 'CYCLE';
+      const hasNum2 = state.activeMode === 'RUNNING_PAN' || state.activeMode === 'CYCLE' || state.activeMode === 'SANGAM';
       const topBar = ['crm-agent-code', 'crm-market', 'crm-date', 'crm-msg-no'];
       if (isDual) {
         return [...topBar, 'dual-left-num', 'dual-left-amt', 'dual-right-num', 'dual-right-amt', 'crm-submit-btn', 'crm-save-msg-btn'];
@@ -1578,11 +1837,15 @@
         closeDrawer();
         document.getElementById('card-edit-modal').classList.add('hidden');
         document.getElementById('user-action-modal').classList.add('hidden');
+        document.getElementById('bulk-paste-modal').classList.add('hidden');
+        document.getElementById('market-edit-modal').classList.add('hidden');
         return;
       }
 
       if (!document.getElementById('card-edit-modal').classList.contains('hidden')) return;
       if (!document.getElementById('user-action-modal').classList.contains('hidden')) return;
+      if (!document.getElementById('bulk-paste-modal').classList.contains('hidden')) return;
+      if (!document.getElementById('market-edit-modal').classList.contains('hidden')) return;
 
       const key = String(e.key || '').toLowerCase();
       const hasCtrl = e.ctrlKey || e.metaKey;
@@ -1602,6 +1865,13 @@
       if (hasCtrl && !e.altKey && key === 's') {
         e.preventDefault();
         document.getElementById('crm-save-msg-btn').click();
+        return;
+      }
+
+      // Ctrl+B -> Open Bulk Paste Msg Modal
+      if (hasCtrl && !e.altKey && key === 'b') {
+        e.preventDefault();
+        document.getElementById('crm-paste-msg-btn').click();
         return;
       }
 
@@ -1774,10 +2044,19 @@
         }
         return;
       }
-      if (m === 'CYCLE') {
-        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 9);
+      if (m === 'CYCLE' || m === 'MOTOR') {
+        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, m === 'MOTOR' ? 10 : 9);
         if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
         updateExpandPreview();
+        return;
+      }
+      if (m === 'SANGAM') {
+        const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
+        if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
+        updateExpandPreview();
+        if (digitsOnly.length === 3) {
+          document.getElementById('crm-number-2').focus();
+        }
         return;
       }
       const autoLen = getAutoBoxLength();
@@ -1802,7 +2081,7 @@
         updateExpandPreview();
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (state.activeMode === 'CYCLE' || state.activeMode === 'RUNNING_PAN') {
+        if (state.activeMode === 'CYCLE' || state.activeMode === 'RUNNING_PAN' || state.activeMode === 'SANGAM') {
           const num2 = document.getElementById('crm-number-2');
           if (!num2.value) { num2.focus(); return; }
         }
@@ -1812,11 +2091,14 @@
 
     document.getElementById('crm-number-2').addEventListener('input', (e) => {
       const isCycle = state.activeMode === 'CYCLE';
+      const isSangam = state.activeMode === 'SANGAM';
       const targetLen = isCycle ? 9 : 3;
       const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, targetLen);
       if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
       updateExpandPreview();
-      if (!isCycle && digitsOnly.length === 3) {
+      if (!isCycle && !isSangam && digitsOnly.length === 3) {
+        document.getElementById('crm-amount').focus();
+      } else if (isSangam && digitsOnly.length === 3) {
         document.getElementById('crm-amount').focus();
       }
     });
@@ -2066,6 +2348,111 @@
     document.getElementById('calc-exposure-btn').addEventListener('click', async () => {
       await loadExposure();
       await loadLiveBets();
+    });
+
+    document.getElementById('copy-cutting-slip-btn').addEventListener('click', () => {
+      if (!state.lastExposure || !state.lastExposure.exp) {
+        toast('Select a Market and click Recalculate Load first.', 'error');
+        return;
+      }
+      const { market, exp } = state.lastExposure;
+      const cs = exp.cuttingSummary || {};
+      const lines = [`PASSING / CUTTING SLIP — ${market.name.toUpperCase()} (${exp.session})`];
+      if (cs.ankCuts && cs.ankCuts.length) {
+        lines.push('ANK: ' + cs.ankCuts.map((a) => `${a.digit}=${a.cutAmount}`).join(', '));
+      }
+      if (cs.jodiCuts && cs.jodiCuts.length) {
+        lines.push('JODI: ' + cs.jodiCuts.map((j) => `${j.jodi}=${j.cutAmount}`).join(', '));
+      }
+      if (cs.pannaCuts && cs.pannaCuts.length) {
+        lines.push('PANNA: ' + cs.pannaCuts.map((p) => `${p.panna}=${p.cutAmount}`).join(', '));
+      }
+      if (lines.length === 1) {
+        toast('No numbers exceed the retention caps.', 'info');
+        return;
+      }
+      lines.push(`Total Cut: ${fmtMoney(cs.totalCutAmount || 0)}`);
+      copyTextToClipboard(lines.join('\n'), 'Cutting / Passing Slip copied!');
+    });
+
+    // Bulk Paste Modal events
+    document.getElementById('crm-paste-msg-btn').addEventListener('click', () => {
+      document.getElementById('bulk-paste-text').value = '';
+      document.getElementById('bulk-paste-preview').classList.add('hidden');
+      document.getElementById('bulk-paste-modal').classList.remove('hidden');
+      document.getElementById('bulk-paste-text').focus();
+    });
+    document.getElementById('bulk-paste-close').addEventListener('click', () => {
+      document.getElementById('bulk-paste-modal').classList.add('hidden');
+    });
+    document.getElementById('bulk-paste-cancel').addEventListener('click', () => {
+      document.getElementById('bulk-paste-modal').classList.add('hidden');
+    });
+    document.getElementById('bulk-paste-preview-btn').addEventListener('click', async () => {
+      const box = document.getElementById('bulk-paste-preview');
+      try {
+        const res = await api('/api/bets/parse-bulk', {
+          method: 'POST',
+          body: {
+            text: document.getElementById('bulk-paste-text').value,
+            defaultSession: document.getElementById('bulk-paste-session').value,
+          },
+        });
+        box.classList.remove('hidden');
+        box.textContent = `Parsed ${res.items.length} bet(s) · Total Stake: ${fmtMoney(res.totalStake)}`;
+      } catch (err) {
+        box.classList.add('hidden');
+        toast(err.message, 'error');
+      }
+    });
+    document.getElementById('bulk-paste-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const agentCode = document.getElementById('crm-agent-code').value.trim();
+        const agent = lookupAgentByCode(agentCode);
+        const msgSel = document.getElementById('crm-msg-no').value;
+        const msgNo = msgSel === 'ALL' ? 'Null' : msgSel;
+        const res = await api('/api/crm/bulk-paste', {
+          method: 'POST',
+          body: {
+            marketId: document.getElementById('crm-market').value,
+            userId: agent ? agent.id : '',
+            agentCode,
+            entryDate: document.getElementById('crm-date').value || todayStr(),
+            msgNo,
+            panSession: document.getElementById('bulk-paste-session').value,
+            text: document.getElementById('bulk-paste-text').value,
+          },
+        });
+        document.getElementById('bulk-paste-modal').classList.add('hidden');
+        toast(`Pasted ${res.itemCount} bet(s) in ${res.cardCount} card(s) · Total ${fmtMoney(res.totalAmount)}`);
+        await applyCrmMutation(res.userId, res.userBalance, res.syncVersion);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // Market Edit Modal events
+    document.getElementById('mkt-edit-close').addEventListener('click', () => {
+      document.getElementById('market-edit-modal').classList.add('hidden');
+    });
+    document.getElementById('mkt-edit-cancel').addEventListener('click', () => {
+      document.getElementById('market-edit-modal').classList.add('hidden');
+    });
+    document.getElementById('market-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/markets/update', {
+          method: 'POST',
+          body: {
+            marketId: document.getElementById('mkt-edit-id').value,
+            name: document.getElementById('mkt-edit-name').value.trim(),
+            openTime: document.getElementById('mkt-edit-open').value,
+            closeTime: document.getElementById('mkt-edit-close-time').value,
+          },
+        });
+        document.getElementById('market-edit-modal').classList.add('hidden');
+        toast('Market timing updated.');
+        await refreshAllData();
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('bets-reload-btn').addEventListener('click', loadLiveBets);

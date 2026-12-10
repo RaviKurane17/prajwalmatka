@@ -1263,7 +1263,7 @@ code {
 /* ── Daily Result 3-Table Hishob Layout (matching screenshots) ── */
 .dr-filter-row {
   display: grid;
-  grid-template-columns: 0.85fr 1fr 1fr 1fr 0.85fr 130px 130px;
+  grid-template-columns: 0.8fr 1fr 1fr 0.95fr 0.75fr 95px 115px 95px;
   gap: 10px;
   align-items: end;
 }
