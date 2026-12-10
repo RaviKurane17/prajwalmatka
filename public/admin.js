@@ -18,6 +18,9 @@
     pannaFilter: '',
     numberChips: [],
     selectedCardIds: new Set(),
+    lastSelectedCardIdx: -1,
+    crmAgentDebounce: null,
+    syncInFlight: false,
     pollTimer: null,
   };
 
@@ -358,16 +361,28 @@
       return raw;
     }
 
-    for (const c of cards) {
+    for (let idx = 0; idx < cards.length; idx++) {
+      const c = cards[idx];
       const hdrCls = getCardHeaderClass(c.entryMode, c.session);
       const compactText = formatCompactCardText(c);
       const isVerified = state.selectedCardIds.has(c.id);
       const cardNode = el('div', {
         className: `crm-ticket-card${isVerified ? ' verified' : ''}`,
-        title: 'Click card to select/verify (green) or unselect',
-        onClick: () => {
-          if (state.selectedCardIds.has(c.id)) state.selectedCardIds.delete(c.id);
-          else state.selectedCardIds.add(c.id);
+        title: 'Click to verify (green) or unselect · Shift+Click for range select',
+        onClick: (ev) => {
+          if (ev.shiftKey && state.lastSelectedCardIdx >= 0 && state.lastSelectedCardIdx < cards.length) {
+            const start = Math.min(state.lastSelectedCardIdx, idx);
+            const end = Math.max(state.lastSelectedCardIdx, idx);
+            const targetState = !state.selectedCardIds.has(c.id);
+            for (let k = start; k <= end; k++) {
+              if (targetState) state.selectedCardIds.add(cards[k].id);
+              else state.selectedCardIds.delete(cards[k].id);
+            }
+          } else {
+            if (state.selectedCardIds.has(c.id)) state.selectedCardIds.delete(c.id);
+            else state.selectedCardIds.add(c.id);
+          }
+          state.lastSelectedCardIdx = idx;
           renderCrmCards();
         },
       }, [
@@ -393,6 +408,9 @@
               };
               const targetMode = modeMap[c.entryMode] || c.entryMode;
               selectEntryMode(targetMode);
+              if (c.session === 'CLOSE' || c.session === 'OPEN') {
+                document.getElementById('crm-pan-session').value = c.session;
+              }
 
               const rangeMatch = compactText.match(/^([0-9]{3})\s*-\s*([0-9]{3})$/);
               if (targetMode === 'RUNNING_PAN' && rangeMatch) {
@@ -439,7 +457,7 @@
                 });
                 state.selectedCardIds.delete(c.id);
                 toast(`Deleted card & refunded ${fmtMoney(res.refunded)}.`);
-                await refreshAllData();
+                await applyCrmMutation(c.userId, res.userBalance, res.syncVersion);
               } catch (err) {
                 toast(err.message, 'error');
               }
@@ -450,6 +468,18 @@
       grid.appendChild(cardNode);
     }
     updateSelectedCardsBar();
+  }
+
+  async function applyCrmMutation(userId, newBalance, syncVersion) {
+    if (syncVersion !== undefined && syncVersion !== null) {
+      state.syncVersion = Number(syncVersion);
+    }
+    if (userId && newBalance !== undefined && newBalance !== null) {
+      const target = state.users.find((u) => u.id === userId);
+      if (target) target.balance = Number(newBalance);
+      syncAgentCodeInputs();
+    }
+    await refreshCrmWorkspace();
   }
 
   async function refreshAllData() {
@@ -1058,7 +1088,7 @@
       for (const row of r.paymentRows) {
         pBody.appendChild(el('tr', {}, [
           el('td', { textContent: row.label }),
-          el('td', { textContent: `(${row.winningStake}) - ${row.payout}` }),
+          el('td', { textContent: `(${row.winningStake}) - ${fmtDec(row.payout)}` }),
         ]));
       }
     }
@@ -1079,7 +1109,7 @@
       ['एकूण', fmtDec(r.netAfterCommission), ''],
       ['पेमेंट', fmtDec(r.totalPayment), ''],
       [r.todayNetLabel, fmtDec(r.todayNet), r.todayNet >= 0 ? 'dr-val-blue' : 'dr-val-red'],
-      ['मागील पेमेंट', fmtDec(r.previousBalance), 'dr-val-blue'],
+      ['मागील पेमेंट', fmtDec(r.previousBalance), r.previousBalance >= 0 ? 'dr-val-blue' : 'dr-val-red'],
       [r.grandTotalLabel, fmtDec(r.grandTotal), r.grandTotal >= 0 ? 'dr-val-blue' : 'dr-val-red'],
     ];
     for (const [label, val, cls] of middleRows) {
@@ -1283,7 +1313,7 @@
     const sessSel = document.getElementById('crm-pan-session');
     if (m === 'CLOSE_PAN' || m === 'CLOSE') {
       sessSel.value = 'CLOSE';
-    } else if (m === 'OPEN_PAN' || m === 'OPEN') {
+    } else {
       sessSel.value = 'OPEN';
     }
   }
@@ -1361,7 +1391,8 @@
   function startRealtimeSync() {
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = setInterval(async () => {
-      if (!state.authenticated || document.hidden) return;
+      if (!state.authenticated || document.hidden || state.syncInFlight) return;
+      state.syncInFlight = true;
       try {
         const res = await fetch('/api/sync', { credentials: 'same-origin' });
         if (!res.ok) return;
@@ -1369,8 +1400,10 @@
         if (Number(sync.syncVersion) !== Number(state.syncVersion)) {
           await refreshAllData();
         }
-      } catch { /* ignore */ }
-    }, 3000);
+      } catch { /* ignore */ } finally {
+        state.syncInFlight = false;
+      }
+    }, 6000);
   }
 
   function bindEvents() {
@@ -1425,10 +1458,13 @@
       toast('Logged out.', 'info');
     });
 
-    // CRM Context lookup
+    // CRM Context lookup (debounced to keep typing crisp and avoid redundant DB queries)
     document.getElementById('crm-agent-code').addEventListener('input', () => {
       syncAgentCodeInputs();
-      refreshCrmWorkspace().catch(() => {});
+      if (state.crmAgentDebounce) clearTimeout(state.crmAgentDebounce);
+      state.crmAgentDebounce = setTimeout(() => {
+        refreshCrmWorkspace().catch(() => {});
+      }, 180);
     });
     document.getElementById('crm-market').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
     document.getElementById('crm-date').addEventListener('change', () => refreshCrmWorkspace().catch(() => {}));
@@ -1458,8 +1494,11 @@
           body: { cardIds: ids },
         });
         state.selectedCardIds.clear();
+        if (res.syncVersion !== undefined) state.syncVersion = Number(res.syncVersion);
         toast(`Deleted ${res.deletedCount} card(s) & refunded ${fmtMoney(res.refunded)}.`);
-        await refreshAllData();
+        const [usersRes] = await Promise.all([api('/api/users'), refreshCrmWorkspace()]);
+        state.users = usersRes.users;
+        syncAgentCodeInputs();
       } catch (err) { toast(err.message, 'error'); }
     });
 
@@ -1812,16 +1851,17 @@
           const leftMode = state.activeMode === 'ULTA_PAN' ? 'GUNULE' : 'SARAL_PAN';
           const rightMode = state.activeMode === 'ULTA_PAN' ? 'ULTA_PAN' : 'GUNULE';
           let submittedCount = 0;
+          let lastRes = null;
 
           if (lNum) {
-            await api('/api/crm/cards', {
+            lastRes = await api('/api/crm/cards', {
               method: 'POST',
               body: { marketId, userId: agent ? agent.id : '', agentCode, entryDate, msgNo, mode: leftMode, numberInput: lNum, amount: lAmt, pannaFilter: state.pannaFilter, panSession },
             });
             submittedCount += 1;
           }
           if (rNum) {
-            await api('/api/crm/cards', {
+            lastRes = await api('/api/crm/cards', {
               method: 'POST',
               body: { marketId, userId: agent ? agent.id : '', agentCode, entryDate, msgNo, mode: rightMode, numberInput: rNum, amount: rAmt, pannaFilter: state.pannaFilter, panSession },
             });
@@ -1833,7 +1873,7 @@
           document.getElementById('dual-right-amt').value = '';
           updateExpandPreview();
           toast(`Submitted ${submittedCount} entry card(s).`);
-          await refreshAllData();
+          await applyCrmMutation(lastRes?.card?.userId, lastRes?.userBalance, lastRes?.syncVersion);
           document.getElementById('dual-left-num').focus();
           return;
         }
@@ -1863,7 +1903,7 @@
         document.getElementById('crm-amount').value = '';
         updateExpandPreview();
         toast(`Added ${res.card.entryMode} (${res.card.itemCount} no.) · Total ${fmtMoney(res.card.totalAmount)}`);
-        await refreshAllData();
+        await applyCrmMutation(res.card.userId, res.userBalance, res.syncVersion);
         document.getElementById('crm-number').focus();
       } catch (err) { toast(err.message, 'error'); }
     });
@@ -1879,6 +1919,7 @@
             entryDate: document.getElementById('crm-date').value || todayStr(),
           },
         });
+        if (res.syncVersion !== undefined) state.syncVersion = Number(res.syncVersion);
         toast(`Saved ${res.updatedCount} card(s) under ${res.msgNo}`);
         await refreshCrmWorkspace();
       } catch (err) { toast(err.message, 'error'); }
@@ -2040,7 +2081,7 @@
     document.getElementById('card-edit-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/crm/cards', {
+        const res = await api('/api/crm/cards', {
           method: 'PUT',
           body: {
             cardId: document.getElementById('edit-card-id').value,
@@ -2050,7 +2091,7 @@
         });
         document.getElementById('card-edit-modal').classList.add('hidden');
         toast('Card updated & wallet adjusted.');
-        await refreshAllData();
+        await applyCrmMutation(res.card?.userId, res.userBalance, res.syncVersion);
       } catch (err) { toast(err.message, 'error'); }
     });
 

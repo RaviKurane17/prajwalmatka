@@ -755,6 +755,53 @@ test('GUNULE (numbers + 12*34), CYCLE dual split, explicit Jodi settlement, and 
     const udariJson = await udariCardRes.json();
     assert.equal(udariJson.card.totalAmount, 4000);
     assert.equal(udariJson.userBalance, -3020);
+
+    // Daily Result accounting check: मागील पेमेंट is non-double-counted before & after ADD TO LEDGER
+    const drDate = '2026-12-11';
+    const drCardRes = await fetch(`${baseUrl}/api/crm/cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', agentCode: '111', entryDate: drDate, mode: 'OPEN', numberInput: '3', amount: 100 }),
+    });
+    assert.equal(drCardRes.status, 201);
+
+    const drDecl = await fetch(`${baseUrl}/api/market-results`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ marketId: 'mkt_kalyan', resultDate: drDate, openPanna: '120', closePanna: '569' }),
+    });
+    assert.equal(drDecl.status, 200);
+
+    const drGet1 = await fetch(`${baseUrl}/api/daily-result?agentCode=111&marketId=mkt_kalyan&date=${drDate}&cutClose=0`, {
+      headers: { Cookie: admCookie },
+    });
+    assert.equal(drGet1.status, 200);
+    const dr1 = await drGet1.json();
+    assert.equal(dr1.alreadyAdded, false);
+    assert.equal(dr1.report.openWork, 100);
+    assert.equal(dr1.report.commission, 5);
+    assert.equal(dr1.report.totalPayment, 950);
+    assert.equal(dr1.report.todayNet, -855);
+    assert.equal(dr1.report.previousBalance, -3020);
+    assert.equal(dr1.report.grandTotal, -3875);
+
+    const drAdd = await fetch(`${baseUrl}/api/daily-result/add-to-ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie, 'X-CSRF-Token': admJson.csrfToken },
+      body: JSON.stringify({ agentCode: '111', marketId: 'mkt_kalyan', entryDate: drDate, cutClose: 0 }),
+    });
+    assert.equal(drAdd.status, 200);
+    const drAddJson = await drAdd.json();
+    assert.equal(drAddJson.user.balance, -3875);
+
+    const drGet2 = await fetch(`${baseUrl}/api/daily-result?agentCode=111&marketId=mkt_kalyan&date=${drDate}&cutClose=0`, {
+      headers: { Cookie: admCookie },
+    });
+    assert.equal(drGet2.status, 200);
+    const dr2 = await drGet2.json();
+    assert.equal(dr2.alreadyAdded, true);
+    assert.equal(dr2.report.previousBalance, -3020);
+    assert.equal(dr2.report.grandTotal, -3875);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

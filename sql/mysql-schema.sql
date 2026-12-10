@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS bets (
   settled_at VARCHAR(40) NULL,
   INDEX idx_bets_card (card_id),
   INDEX idx_bets_market_status (market_id, status),
+  INDEX idx_bets_user_mkt (user_id, market_id),
   INDEX idx_bets_user_created (user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
